@@ -37,11 +37,9 @@ impl ContextBudget {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn context_budget_fixture_sums() {
-        use super::{ContextBudget, ContextBudgetSegment, estimate_tokens};
+        use super::{estimate_tokens, ContextBudget, ContextBudgetSegment};
 
         let system = "You are a helpful assistant.".repeat(20);
         let history = "User: hello\nAssistant: hi there".repeat(50);

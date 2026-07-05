@@ -2,13 +2,20 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use desktopmax_core::provider::factory;
-use desktopmax_core::{Agent, AgentEvent, AppConfig, ModeId, PromptRegistry, ProviderKind, Session, SkillRegistry};
+use desktopmax_core::{
+    Agent, AgentEvent, AppConfig, ModeId, PromptRegistry, ProviderKind, Session, SkillRegistry,
+};
 use desktopmax_knowledge::{CommandOutcome, KnowledgeRuntime};
-use desktopmax_memory::{health_check as memory_health, settings_from_config, MemoryConsolidator, MemoryRuntime};
+use desktopmax_memory::{
+    health_check as memory_health, settings_from_config, MemoryConsolidator, MemoryRuntime,
+};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
-#[command(name = "desktopmax", about = "DesktopMax — Claude Desktop, rebuilt in Rust")]
+#[command(
+    name = "desktopmax",
+    about = "DesktopMax — Claude Desktop, rebuilt in Rust"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
@@ -212,7 +219,14 @@ async fn run_chat(
     }
 
     if let Some(msg) = single_message {
-        handle_turn(&agent, memory.as_ref(), knowledge.as_mut(), &mut session, &msg).await?;
+        handle_turn(
+            &agent,
+            memory.as_ref(),
+            knowledge.as_mut(),
+            &mut session,
+            &msg,
+        )
+        .await?;
         return Ok(());
     }
 
@@ -243,7 +257,14 @@ async fn run_chat(
         if input == "exit" || input == "quit" {
             break;
         }
-        handle_turn(&agent, memory.as_ref(), knowledge.as_mut(), &mut session, input).await?;
+        handle_turn(
+            &agent,
+            memory.as_ref(),
+            knowledge.as_mut(),
+            &mut session,
+            input,
+        )
+        .await?;
         println!();
     }
 
@@ -276,21 +297,30 @@ async fn handle_turn(
     let mut printed_any = false;
 
     agent
-        .stream_send(session, input, |event| match event {
-            AgentEvent::TextDelta(delta) => {
-                print!("{delta}");
-                printed_any = true;
-            }
-            AgentEvent::ToolUse { name, input, .. } => {
-                eprintln!("\n[tool: {name}] {input}");
-            }
-            AgentEvent::ToolResult { name, content, is_error } => {
-                let prefix = if is_error { "error" } else { "result" };
-                eprintln!("[{prefix}: {name}] {}", truncate(&content, 200));
-            }
-            AgentEvent::TurnComplete { .. } => {}
-            AgentEvent::Error(err) => eprintln!("\nError: {err}"),
-        }, None)
+        .stream_send(
+            session,
+            input,
+            |event| match event {
+                AgentEvent::TextDelta(delta) => {
+                    print!("{delta}");
+                    printed_any = true;
+                }
+                AgentEvent::ToolUse { name, input, .. } => {
+                    eprintln!("\n[tool: {name}] {input}");
+                }
+                AgentEvent::ToolResult {
+                    name,
+                    content,
+                    is_error,
+                } => {
+                    let prefix = if is_error { "error" } else { "result" };
+                    eprintln!("[{prefix}: {name}] {}", truncate(&content, 200));
+                }
+                AgentEvent::TurnComplete { .. } => {}
+                AgentEvent::Error(err) => eprintln!("\nError: {err}"),
+            },
+            None,
+        )
         .await?;
 
     if printed_any {
@@ -324,9 +354,7 @@ async fn handle_turn(
                 }
             }
         }
-        if let (Some(conv_id), Some(msg_id)) =
-            (session.db_conversation_id, last_assistant_id)
-        {
+        if let (Some(conv_id), Some(msg_id)) = (session.db_conversation_id, last_assistant_id) {
             mem.spawn_extraction(agent.provider_handle(), conv_id, Some(msg_id));
         }
     }
@@ -337,7 +365,8 @@ async fn handle_turn(
 async fn run_memory_command(config: AppConfig, command: MemoryCommands) -> anyhow::Result<()> {
     match command {
         MemoryCommands::Init => {
-            let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/setup-memory.sh");
+            let script =
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/setup-memory.sh");
             let status = std::process::Command::new("bash")
                 .arg(&script)
                 .current_dir(script.parent().unwrap().parent().unwrap())
@@ -427,7 +456,10 @@ async fn run_memory_command(config: AppConfig, command: MemoryCommands) -> anyho
     Ok(())
 }
 
-async fn run_knowledge_command(config: AppConfig, command: KnowledgeCommands) -> anyhow::Result<()> {
+async fn run_knowledge_command(
+    config: AppConfig,
+    command: KnowledgeCommands,
+) -> anyhow::Result<()> {
     if !config.knowledge.enabled {
         anyhow::bail!("Knowledge is disabled — set [knowledge] enabled = true in config");
     }

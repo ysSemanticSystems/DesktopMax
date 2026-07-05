@@ -8,7 +8,7 @@ pub enum ProviderKind {
     Lmstudio,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
     #[serde(default)]
     pub provider: ProviderSection,
@@ -194,22 +194,6 @@ impl Default for KnowledgeSourceEntry {
             auto_start: false,
             start_script: None,
             startup_timeout_secs: default_startup_timeout(),
-        }
-    }
-}
-
-impl Default for AppConfig {
-    fn default() -> Self {
-        Self {
-            provider: ProviderSection::default(),
-            anthropic: AnthropicConfig::default(),
-            lmstudio: LmStudioConfig::default(),
-            app: AppSection::default(),
-            skills: SkillsSection::default(),
-            memory: MemorySection::default(),
-            knowledge: KnowledgeSection::default(),
-            conversations: ConversationsSection::default(),
-            prompts: PromptsSection::default(),
         }
     }
 }
@@ -442,7 +426,8 @@ impl AppConfig {
             self.memory.enabled = matches!(enabled.to_lowercase().as_str(), "1" | "true" | "yes");
         }
         if let Ok(enabled) = std::env::var("DESKTOPMAX_KNOWLEDGE_ENABLED") {
-            self.knowledge.enabled = matches!(enabled.to_lowercase().as_str(), "1" | "true" | "yes");
+            self.knowledge.enabled =
+                matches!(enabled.to_lowercase().as_str(), "1" | "true" | "yes");
         }
         if let Ok(url) = std::env::var("DESKTOPMAX_YRT_URL") {
             if !url.is_empty() {
@@ -476,8 +461,7 @@ impl AppConfig {
                 matches!(enc.to_lowercase().as_str(), "1" | "true" | "yes");
         }
         if let Ok(enabled) = std::env::var("DESKTOPMAX_PROMPTS_ENABLED") {
-            self.prompts.enabled =
-                matches!(enabled.to_lowercase().as_str(), "1" | "true" | "yes");
+            self.prompts.enabled = matches!(enabled.to_lowercase().as_str(), "1" | "true" | "yes");
         }
         if let Ok(path) = std::env::var("DESKTOPMAX_PROMPTS_DB") {
             if !path.is_empty() {
@@ -491,9 +475,8 @@ impl AppConfig {
     }
 
     pub fn ensure_config_dir() -> crate::Result<PathBuf> {
-        let dir = Self::config_dir().ok_or_else(|| {
-            crate::Error::Config("could not resolve config directory".into())
-        })?;
+        let dir = Self::config_dir()
+            .ok_or_else(|| crate::Error::Config("could not resolve config directory".into()))?;
         std::fs::create_dir_all(&dir)?;
         Ok(dir)
     }

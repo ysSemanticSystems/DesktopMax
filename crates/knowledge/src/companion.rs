@@ -40,35 +40,25 @@ pub fn resolve_yrt_start_script(entry: &KnowledgeSourceEntry) -> Option<PathBuf>
         }
     }
 
-    for candidate in default_yrt_install_candidates() {
-        if candidate.exists() {
-            return Some(candidate);
-        }
-    }
-
-    None
+    default_yrt_install_candidates()
+        .into_iter()
+        .find(|candidate| candidate.exists())
 }
 
 fn default_yrt_install_candidates() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     if let Ok(home) = std::env::var("HOME") {
         paths.push(
-            PathBuf::from(&home)
-                .join("Documents/GitHub/YoutubeRecordAndTranscribe/scripts/run.sh"),
+            PathBuf::from(&home).join("Documents/GitHub/YoutubeRecordAndTranscribe/scripts/run.sh"),
         );
-        paths.push(
-            PathBuf::from(&home)
-                .join("Documents/GitHub/YoutubeRecordings/scripts/run.sh"),
-        );
+        paths.push(PathBuf::from(&home).join("Documents/GitHub/YoutubeRecordings/scripts/run.sh"));
     }
     paths
 }
 
 pub async fn ensure_yrt_running(entry: &KnowledgeSourceEntry) -> EnsureOutcome {
     if !entry.auto_start || !entry.enabled {
-        return EnsureOutcome::Unavailable(
-            "YRT auto-start is disabled in config.".into(),
-        );
+        return EnsureOutcome::Unavailable("YRT auto-start is disabled in config.".into());
     }
 
     let source = YrtKnowledgeSource::new(entry.clone());
@@ -84,7 +74,7 @@ pub async fn ensure_yrt_running(entry: &KnowledgeSourceEntry) -> EnsureOutcome {
     };
 
     info!("starting YRT via {}", script.display());
-  if let Err(e) = spawn_companion_script(&script).await {
+    if let Err(e) = spawn_companion_script(&script).await {
         return EnsureOutcome::Unavailable(format!("Failed to start YRT: {e}"));
     }
 

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use desktopmax_core::provider::{CompletionRequest, LlmProvider};
 use desktopmax_core::messages::Message;
+use desktopmax_core::provider::{CompletionRequest, LlmProvider};
 use desktopmax_core::Result;
 use tracing::warn;
 

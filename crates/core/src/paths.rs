@@ -22,7 +22,10 @@ pub fn resolve_desktopmax_root() -> Option<PathBuf> {
 
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../prompts/manifest.toml");
     if manifest.exists() {
-        return manifest.parent().and_then(|p| p.parent()).map(Path::to_path_buf);
+        return manifest
+            .parent()
+            .and_then(|p| p.parent())
+            .map(Path::to_path_buf);
     }
 
     None

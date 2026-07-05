@@ -57,13 +57,13 @@ impl PromptStoreRuntime {
         }
 
         let bundle = if compact {
-            registry.build_compact(mode, ctx).map_err(|e| {
-                PromptsError::Other(anyhow::anyhow!("{e}"))
-            })?
+            registry
+                .build_compact(mode, ctx)
+                .map_err(|e| PromptsError::Other(anyhow::anyhow!("{e}")))?
         } else {
-            registry.build(mode, ctx).map_err(|e| {
-                PromptsError::Other(anyhow::anyhow!("{e}"))
-            })?
+            registry
+                .build(mode, ctx)
+                .map_err(|e| PromptsError::Other(anyhow::anyhow!("{e}")))?
         };
         Ok(bundle)
     }

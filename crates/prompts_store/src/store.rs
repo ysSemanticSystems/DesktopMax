@@ -9,8 +9,8 @@ use uuid::Uuid;
 use crate::diff::diff_versions;
 use crate::error::{PromptsError, Result};
 use crate::types::{
-    CreatePromptInput, CreateVersionInput, DiffLine, PromptRecord, PromptSearchHit,
-    PromptsSettings, PromptVariable, PromptVersionRecord, PromptWithVersion, VersionSource,
+    CreatePromptInput, CreateVersionInput, DiffLine, PromptRecord, PromptSearchHit, PromptVariable,
+    PromptVersionRecord, PromptWithVersion, PromptsSettings, VersionSource,
 };
 
 pub struct PromptStore {
@@ -65,17 +65,15 @@ impl PromptStore {
         .await
         .map_err(|e| self.db_err(e))?;
 
-        let migrations: &[(&str, i32)] =
-            &[(include_str!("../migrations/sqlite/001_init.sql"), 1)];
+        let migrations: &[(&str, i32)] = &[(include_str!("../migrations/sqlite/001_init.sql"), 1)];
 
         for (sql, version) in migrations {
-            let applied: Option<i32> = sqlx::query_scalar(
-                "SELECT version FROM schema_migrations WHERE version = ?1",
-            )
-            .bind(version)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(|e| self.db_err(e))?;
+            let applied: Option<i32> =
+                sqlx::query_scalar("SELECT version FROM schema_migrations WHERE version = ?1")
+                    .bind(version)
+                    .fetch_optional(&self.pool)
+                    .await
+                    .map_err(|e| self.db_err(e))?;
 
             if applied.is_some() {
                 continue;
@@ -242,9 +240,8 @@ impl PromptStore {
         let namespace = input.namespace.clone().unwrap_or_else(|| "user".into());
         let folder_path = input.folder_path.clone().unwrap_or_default();
         let kind = input.kind.clone().unwrap_or_else(|| "system".into());
-        let variables_json = serde_json::to_string(&input.variables).map_err(|e| {
-            PromptsError::Other(anyhow::anyhow!("serialize variables: {e}"))
-        })?;
+        let variables_json = serde_json::to_string(&input.variables)
+            .map_err(|e| PromptsError::Other(anyhow::anyhow!("serialize variables: {e}")))?;
 
         let mut tx = self.pool.begin().await.map_err(|e| self.db_err(e))?;
 
@@ -312,9 +309,8 @@ impl PromptStore {
         new_title: Option<String>,
     ) -> Result<PromptWithVersion> {
         let source = self.get_with_current(source_id).await?;
-        let slug = new_slug.unwrap_or_else(|| {
-            crate::import::fork_slug(&source.prompt.slug.replace('/', "-"))
-        });
+        let slug = new_slug
+            .unwrap_or_else(|| crate::import::fork_slug(&source.prompt.slug.replace('/', "-")));
         let title = new_title.unwrap_or_else(|| format!("{} (fork)", source.prompt.title));
 
         self.create_prompt(
@@ -351,9 +347,8 @@ impl PromptStore {
 
         let version_id = Uuid::new_v4();
         let now = Utc::now();
-        let variables_json = serde_json::to_string(&input.variables).map_err(|e| {
-            PromptsError::Other(anyhow::anyhow!("serialize variables: {e}"))
-        })?;
+        let variables_json = serde_json::to_string(&input.variables)
+            .map_err(|e| PromptsError::Other(anyhow::anyhow!("serialize variables: {e}")))?;
 
         let mut tx = self.pool.begin().await.map_err(|e| self.db_err(e))?;
 
@@ -378,15 +373,13 @@ impl PromptStore {
         .await
         .map_err(|e| self.db_err(e))?;
 
-        sqlx::query(
-            "UPDATE prompt SET current_version_id = ?1, updated_at = ?2 WHERE id = ?3",
-        )
-        .bind(version_id.to_string())
-        .bind(now.to_rfc3339())
-        .bind(input.prompt_id.to_string())
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| self.db_err(e))?;
+        sqlx::query("UPDATE prompt SET current_version_id = ?1, updated_at = ?2 WHERE id = ?3")
+            .bind(version_id.to_string())
+            .bind(now.to_rfc3339())
+            .bind(input.prompt_id.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| self.db_err(e))?;
 
         self.reindex_fts_tx(&mut tx, input.prompt_id).await?;
 
@@ -411,15 +404,13 @@ impl PromptStore {
             )));
         }
 
-        sqlx::query(
-            "UPDATE prompt SET current_version_id = ?1, updated_at = ?2 WHERE id = ?3",
-        )
-        .bind(version_id.to_string())
-        .bind(Utc::now().to_rfc3339())
-        .bind(prompt_id.to_string())
-        .execute(&self.pool)
-        .await
-        .map_err(|e| self.db_err(e))?;
+        sqlx::query("UPDATE prompt SET current_version_id = ?1, updated_at = ?2 WHERE id = ?3")
+            .bind(version_id.to_string())
+            .bind(Utc::now().to_rfc3339())
+            .bind(prompt_id.to_string())
+            .execute(&self.pool)
+            .await
+            .map_err(|e| self.db_err(e))?;
 
         self.get_with_current(prompt_id).await
     }
@@ -453,9 +444,8 @@ impl PromptStore {
         for row in rows {
             let prompt_id: String = row.get("prompt_id");
             let snippet: String = row.get("snippet");
-            let pid = Uuid::parse_str(&prompt_id).map_err(|e| {
-                PromptsError::Other(anyhow::anyhow!("bad prompt id: {e}"))
-            })?;
+            let pid = Uuid::parse_str(&prompt_id)
+                .map_err(|e| PromptsError::Other(anyhow::anyhow!("bad prompt id: {e}")))?;
             let prompt = self.get_prompt(pid).await?;
             hits.push(PromptSearchHit {
                 prompt_id: pid,
@@ -518,8 +508,7 @@ impl PromptStore {
             namespace: row.get("namespace"),
             folder_path: row.get("folder_path"),
             kind: row.get("kind"),
-            current_version_id: current_version_id
-                .and_then(|s| Uuid::parse_str(&s).ok()),
+            current_version_id: current_version_id.and_then(|s| Uuid::parse_str(&s).ok()),
             is_vendored: row.get::<i32, _>("is_vendored") != 0,
             archived: row.get::<i32, _>("archived") != 0,
             tags,
@@ -571,15 +560,13 @@ impl PromptStore {
             .execute(&mut **tx)
             .await
             .map_err(|e| self.db_err(e))?;
-        sqlx::query(
-            "INSERT INTO prompt_fts (prompt_id, title, body_text) VALUES (?1, ?2, ?3)",
-        )
-        .bind(prompt_id.to_string())
-        .bind(title)
-        .bind(body)
-        .execute(&mut **tx)
-        .await
-        .map_err(|e| self.db_err(e))?;
+        sqlx::query("INSERT INTO prompt_fts (prompt_id, title, body_text) VALUES (?1, ?2, ?3)")
+            .bind(prompt_id.to_string())
+            .bind(title)
+            .bind(body)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| self.db_err(e))?;
         Ok(())
     }
 
@@ -710,7 +697,10 @@ mod tests {
             )
             .await
             .unwrap();
-        let forked = store.fork_prompt(vendored.prompt.id, None, None).await.unwrap();
+        let forked = store
+            .fork_prompt(vendored.prompt.id, None, None)
+            .await
+            .unwrap();
         assert!(!forked.prompt.is_vendored);
         assert_ne!(forked.prompt.slug, vendored.prompt.slug);
     }

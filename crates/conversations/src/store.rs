@@ -6,15 +6,15 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
 
-use crate::error::{ConversationsError, Result};
-use crate::types::{
-    AppendMessageInput, ConversationRecord, ConversationWithPath, CreateConversationInput,
-    ConversationsSettings, ExportFormat, ForkMessageInput, MessageRecord, SearchHit,
-    SemanticSearchHit, UpdateConversationMetaInput, ForkPoint, ForkSibling,
-};
 use crate::crypto::{CryptoContext, CryptoMetaRow};
 use crate::embedding::{blob_to_vec, cosine_similarity, vec_to_blob};
+use crate::error::{ConversationsError, Result};
 use crate::export::export_conversation;
+use crate::types::{
+    AppendMessageInput, ConversationRecord, ConversationWithPath, ConversationsSettings,
+    CreateConversationInput, ExportFormat, ForkMessageInput, ForkPoint, ForkSibling, MessageRecord,
+    SearchHit, SemanticSearchHit, UpdateConversationMetaInput,
+};
 
 pub struct ConversationStore {
     pool: SqlitePool,
@@ -100,13 +100,12 @@ impl ConversationStore {
         ];
 
         for (sql, version) in migrations {
-            let applied: Option<i32> = sqlx::query_scalar(
-                "SELECT version FROM schema_migrations WHERE version = ?1",
-            )
-            .bind(version)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(|e| self.db_err(e))?;
+            let applied: Option<i32> =
+                sqlx::query_scalar("SELECT version FROM schema_migrations WHERE version = ?1")
+                    .bind(version)
+                    .fetch_optional(&self.pool)
+                    .await
+                    .map_err(|e| self.db_err(e))?;
 
             if applied.is_some() {
                 continue;
@@ -377,9 +376,8 @@ impl ConversationStore {
         for row in rows {
             let message_id = Uuid::parse_str(row.get::<String, _>("message_id").as_str())
                 .map_err(|e| ConversationsError::Other(e.into()))?;
-            let conversation_id =
-                Uuid::parse_str(row.get::<String, _>("conversation_id").as_str())
-                    .map_err(|e| ConversationsError::Other(e.into()))?;
+            let conversation_id = Uuid::parse_str(row.get::<String, _>("conversation_id").as_str())
+                .map_err(|e| ConversationsError::Other(e.into()))?;
             let msg = self.get_message(message_id).await?;
             hits.push(SearchHit {
                 message_id,
@@ -523,9 +521,7 @@ impl ConversationStore {
         }
         .map_err(|e| self.db_err(e))?;
 
-        rows.iter()
-            .map(|row| self.row_to_message(row))
-            .collect()
+        rows.iter().map(|row| self.row_to_message(row)).collect()
     }
 
     pub async fn list_fork_points(&self, conversation_id: Uuid) -> Result<Vec<ForkPoint>> {
@@ -635,9 +631,8 @@ impl ConversationStore {
         for row in rows {
             let message_id = Uuid::parse_str(row.get::<String, _>("message_id").as_str())
                 .map_err(|e| ConversationsError::Other(e.into()))?;
-            let conversation_id =
-                Uuid::parse_str(row.get::<String, _>("conversation_id").as_str())
-                    .map_err(|e| ConversationsError::Other(e.into()))?;
+            let conversation_id = Uuid::parse_str(row.get::<String, _>("conversation_id").as_str())
+                .map_err(|e| ConversationsError::Other(e.into()))?;
             let blob: Vec<u8> = row.get("embedding");
             let stored = blob_to_vec(&blob);
             let score = cosine_similarity(query_embedding, &stored);
@@ -972,10 +967,7 @@ mod tests {
         let loaded = store2.get_with_active_path(conv_id).await.unwrap();
         assert_eq!(loaded.messages.len(), 2);
         assert_eq!(loaded.messages[0].searchable_text(), "Hello persistence");
-        assert_eq!(
-            loaded.messages[1].model.as_deref(),
-            Some("test-model")
-        );
+        assert_eq!(loaded.messages[1].model.as_deref(), Some("test-model"));
     }
 
     #[tokio::test]
@@ -1117,9 +1109,7 @@ mod tests {
             .append_message(&AppendMessageInput {
                 conversation_id: conv.id,
                 role: Role::User,
-                content: vec![ContentBlock::Text {
-                    text: "Hi".into(),
-                }],
+                content: vec![ContentBlock::Text { text: "Hi".into() }],
                 parent_id: None,
                 model: None,
                 provider: None,

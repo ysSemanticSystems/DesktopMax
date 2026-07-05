@@ -30,10 +30,7 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
 }
 
 pub fn vec_to_blob(values: &[f32]) -> Vec<u8> {
-    values
-        .iter()
-        .flat_map(|v| v.to_le_bytes())
-        .collect()
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
 pub fn blob_to_vec(blob: &[u8]) -> Vec<f32> {

@@ -9,9 +9,7 @@ use uuid::Uuid;
 use crate::error::Result;
 use crate::events::{ConversationEvent, EventBus};
 use crate::store::ConversationStore;
-use crate::types::{
-    AppendMessageInput, ConversationsSettings, CreateConversationInput,
-};
+use crate::types::{AppendMessageInput, ConversationsSettings, CreateConversationInput};
 
 pub fn settings_from_config(section: &ConversationsSection) -> ConversationsSettings {
     ConversationsSettings {
@@ -23,6 +21,7 @@ pub fn settings_from_config(section: &ConversationsSection) -> ConversationsSett
 
 pub struct ConversationRuntime {
     store: ConversationStore,
+    #[allow(dead_code)]
     settings: ConversationsSettings,
     events: Arc<EventBus>,
 }

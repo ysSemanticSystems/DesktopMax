@@ -60,10 +60,7 @@ pub fn from_config(config: &AppConfig) -> crate::Result<Arc<dyn LlmProvider>> {
 pub async fn health_check(config: &AppConfig) -> crate::Result<String> {
     match config.provider.kind {
         ProviderKind::Lmstudio => {
-            let url = format!(
-                "{}/models",
-                config.lmstudio.base_url.trim_end_matches('/')
-            );
+            let url = format!("{}/models", config.lmstudio.base_url.trim_end_matches('/'));
             let client = probe_client();
             let response = client
                 .get(&url)
@@ -101,10 +98,7 @@ pub async fn health_check(config: &AppConfig) -> crate::Result<String> {
         }
         ProviderKind::Anthropic => {
             let provider = from_config(config)?;
-            Ok(format!(
-                "Connected to Claude ({}).",
-                provider.model()
-            ))
+            Ok(format!("Connected to Claude ({}).", provider.model()))
         }
     }
 }

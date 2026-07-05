@@ -106,37 +106,35 @@ impl MemoryConsolidator {
             })?;
 
         match option_id {
-            "merge_newer" | "merge_older" | "merge_longer" => {
-                if question.fact_ids.len() >= 2 {
-                    let (a, b) = (question.fact_ids[0], question.fact_ids[1]);
-                    let canonical = match option_id {
-                        "merge_newer" => store.newer_fact_id(a, b).await?,
-                        "merge_older" => store.older_fact_id(a, b).await?,
-                        _ => store.longer_fact_id(a, b).await?,
-                    };
-                    let merged = if canonical == a { b } else { a };
-                    store
-                        .merge_facts(user_id, canonical, merged, "user resolution merge")
-                        .await?;
-                }
+            "merge_newer" | "merge_older" | "merge_longer" if question.fact_ids.len() >= 2 => {
+                let (a, b) = (question.fact_ids[0], question.fact_ids[1]);
+                let canonical = match option_id {
+                    "merge_newer" => store.newer_fact_id(a, b).await?,
+                    "merge_older" => store.older_fact_id(a, b).await?,
+                    _ => store.longer_fact_id(a, b).await?,
+                };
+                let merged = if canonical == a { b } else { a };
+                store
+                    .merge_facts(user_id, canonical, merged, "user resolution merge")
+                    .await?;
             }
             "keep_both" => {
                 // Mark temporal overlap only — both stay active with clarified valid_from ordering
                 store.dismiss_resolution(question_id, option_id).await?;
                 return Ok(());
             }
-            "supersede_old" => {
-                if question.fact_ids.len() >= 2 {
-                    let older = store.older_fact_id(question.fact_ids[0], question.fact_ids[1]).await?;
-                    let newer = if older == question.fact_ids[0] {
-                        question.fact_ids[1]
-                    } else {
-                        question.fact_ids[0]
-                    };
-                    store
-                        .supersede_fact(user_id, older, newer, "user resolution supersede")
-                        .await?;
-                }
+            "supersede_old" if question.fact_ids.len() >= 2 => {
+                let older = store
+                    .older_fact_id(question.fact_ids[0], question.fact_ids[1])
+                    .await?;
+                let newer = if older == question.fact_ids[0] {
+                    question.fact_ids[1]
+                } else {
+                    question.fact_ids[0]
+                };
+                store
+                    .supersede_fact(user_id, older, newer, "user resolution supersede")
+                    .await?;
             }
             _ => {}
         }
@@ -177,9 +175,7 @@ fn text_similarity(a: &str, b: &str) -> f32 {
 
 fn is_auto_merge(a: &MemoryFactRecord, b: &MemoryFactRecord, sim: f32) -> bool {
     sim >= 0.92
-        || (sim >= 0.75
-            && a.subject.as_deref() == b.subject.as_deref()
-            && a.subject.is_some())
+        || (sim >= 0.75 && a.subject.as_deref() == b.subject.as_deref() && a.subject.is_some())
 }
 
 fn should_ask_resolution(

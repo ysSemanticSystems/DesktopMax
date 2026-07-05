@@ -1,8 +1,6 @@
 use async_trait::async_trait;
 
-use crate::types::{
-    HealthStatus, KnowledgeScope, RetrieveRequest, RetrieveResponse, SourceHealth,
-};
+use crate::types::{HealthStatus, KnowledgeScope, RetrieveRequest, RetrieveResponse, SourceHealth};
 
 #[async_trait]
 pub trait KnowledgeSource: Send + Sync {
@@ -14,7 +12,8 @@ pub trait KnowledgeSource: Send + Sync {
 
     async fn health(&self) -> desktopmax_core::Result<SourceHealth>;
     async fn list_scopes(&self) -> desktopmax_core::Result<Vec<KnowledgeScope>>;
-    async fn retrieve(&self, request: RetrieveRequest) -> desktopmax_core::Result<RetrieveResponse>;
+    async fn retrieve(&self, request: RetrieveRequest)
+        -> desktopmax_core::Result<RetrieveResponse>;
 }
 
 pub fn unreachable_health(err: impl std::fmt::Display) -> SourceHealth {

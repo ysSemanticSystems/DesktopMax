@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use desktopmax_core::paths;
 use serde::Deserialize;
@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::error::{PromptsError, Result};
 use crate::store::PromptStore;
-use crate::types::{CreatePromptInput, PromptVariable, VersionSource};
+use crate::types::{CreatePromptInput, VersionSource};
 
 #[derive(Debug, Deserialize)]
 struct PromptManifest {
@@ -29,9 +29,8 @@ pub async fn import_vendored(store: &PromptStore) -> Result<usize> {
     let raw = std::fs::read_to_string(&manifest_path).map_err(|e| {
         PromptsError::Other(anyhow::anyhow!("read {}: {e}", manifest_path.display()))
     })?;
-    let manifest: PromptManifest = toml::from_str(&raw).map_err(|e| {
-        PromptsError::Other(anyhow::anyhow!("parse manifest: {e}"))
-    })?;
+    let manifest: PromptManifest = toml::from_str(&raw)
+        .map_err(|e| PromptsError::Other(anyhow::anyhow!("parse manifest: {e}")))?;
     let mut imported = 0usize;
 
     for mode in manifest.modes {
@@ -66,9 +65,8 @@ pub async fn import_vendored(store: &PromptStore) -> Result<usize> {
 
 fn read_prompt_file(root: &Path, relative: &str) -> Result<String> {
     let path = root.join(relative);
-    std::fs::read_to_string(&path).map_err(|e| {
-        PromptsError::Other(anyhow::anyhow!("read prompt {}: {e}", path.display()))
-    })
+    std::fs::read_to_string(&path)
+        .map_err(|e| PromptsError::Other(anyhow::anyhow!("read prompt {}: {e}", path.display())))
 }
 
 pub fn fork_slug(base: &str) -> String {
@@ -79,7 +77,7 @@ pub fn fork_slug(base: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::PromptsSettings;
+    use crate::types::{PromptVariable, PromptsSettings};
     use tempfile::tempdir;
 
     #[tokio::test]

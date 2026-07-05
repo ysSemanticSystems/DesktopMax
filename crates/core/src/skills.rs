@@ -32,6 +32,7 @@ struct SkillEntry {
 
 #[derive(Clone)]
 pub struct SkillRegistry {
+    #[allow(dead_code)]
     root: PathBuf,
     skills: HashMap<String, Skill>,
     slash_map: HashMap<String, String>,
@@ -122,7 +123,8 @@ impl SkillRegistry {
         };
 
         if let Some(cmd) = slash_command {
-            self.slash_map.insert(cmd.trim_start_matches('/').into(), id.to_string());
+            self.slash_map
+                .insert(cmd.trim_start_matches('/').into(), id.to_string());
         }
 
         self.skills.insert(id.to_string(), skill);

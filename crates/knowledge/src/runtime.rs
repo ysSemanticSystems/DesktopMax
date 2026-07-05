@@ -58,8 +58,16 @@ impl KnowledgeRuntime {
         }
     }
 
-    pub fn set_scope(&mut self, session: &mut Session, source_id: &str, scope_id: &str, scope_name: Option<&str>) {
-        session.knowledge_scopes.insert(source_id.to_string(), scope_id.to_string());
+    pub fn set_scope(
+        &mut self,
+        session: &mut Session,
+        source_id: &str,
+        scope_id: &str,
+        scope_name: Option<&str>,
+    ) {
+        session
+            .knowledge_scopes
+            .insert(source_id.to_string(), scope_id.to_string());
         if let Some(name) = scope_name {
             session
                 .knowledge_scope_labels
@@ -84,18 +92,16 @@ impl KnowledgeRuntime {
     pub async fn source_info(&self, source_id: &str, session: &Session) -> Option<SourceInfo> {
         let source = self.registry.get(source_id)?;
         let config = self.registry.config(source_id)?;
-        let health = source.health().await.unwrap_or_else(|e| {
-            crate::source::unreachable_health(e)
-        });
+        let health = source
+            .health()
+            .await
+            .unwrap_or_else(crate::source::unreachable_health);
         let active_scope_id = session
             .knowledge_scopes
             .get(source_id)
             .cloned()
             .or_else(|| config.default_scope_id.clone());
-        let active_scope_name = session
-            .knowledge_scope_labels
-            .get(source_id)
-            .cloned();
+        let active_scope_name = session.knowledge_scope_labels.get(source_id).cloned();
 
         Some(SourceInfo {
             id: source_id.to_string(),
@@ -118,7 +124,11 @@ impl KnowledgeRuntime {
         source.list_scopes().await
     }
 
-    pub async fn handle_slash_command(&mut self, session: &mut Session, input: &str) -> Result<CommandOutcome> {
+    pub async fn handle_slash_command(
+        &mut self,
+        session: &mut Session,
+        input: &str,
+    ) -> Result<CommandOutcome> {
         let trimmed = input.trim();
         if !trimmed.starts_with("/yt") {
             return Ok(CommandOutcome::Continue);
@@ -144,7 +154,10 @@ impl KnowledgeRuntime {
             .registry
             .list_ids()
             .into_iter()
-            .find(|id| id.contains("youtube") || self.registry.config(id).map(|c| c.source_type.as_str()) == Some("yrt"))
+            .find(|id| {
+                id.contains("youtube")
+                    || self.registry.config(id).map(|c| c.source_type.as_str()) == Some("yrt")
+            })
             .unwrap_or_else(|| "youtube-recordings".into());
 
         let source = self.registry.get(&source_id).ok_or_else(|| {
@@ -159,7 +172,11 @@ impl KnowledgeRuntime {
             lines.push("No projects found. Open YRT to create one.".into());
         } else {
             for scope in &scopes {
-                let marker = if active == Some(&scope.id) { " (active)" } else { "" };
+                let marker = if active == Some(&scope.id) {
+                    " (active)"
+                } else {
+                    ""
+                };
                 lines.push(format!("- {} — `{}{marker}`", scope.name, scope.id));
             }
         }
@@ -168,13 +185,19 @@ impl KnowledgeRuntime {
                 lines.push(format!("\nActive project: **{name}** (`{id}`)"));
             }
         } else {
-            lines.push("\nNo active project. Use `/yt project <name-or-uuid>` to select one.".into());
+            lines.push(
+                "\nNo active project. Use `/yt project <name-or-uuid>` to select one.".into(),
+            );
         }
 
         Ok(CommandOutcome::Handled(lines.join("\n")))
     }
 
-    async fn cmd_set_project(&mut self, session: &mut Session, arg: &str) -> Result<CommandOutcome> {
+    async fn cmd_set_project(
+        &mut self,
+        session: &mut Session,
+        arg: &str,
+    ) -> Result<CommandOutcome> {
         let source_id = "youtube-recordings".to_string();
         let source = self.registry.get(&source_id).ok_or_else(|| {
             desktopmax_core::Error::Config("YouTube knowledge source is not configured".into())

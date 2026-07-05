@@ -7,9 +7,7 @@ use serde::Deserialize;
 
 use crate::format::{build_prompt_block, map_yrt_results};
 use crate::source::{healthy_health, unreachable_health, KnowledgeSource};
-use crate::types::{
-    KnowledgeScope, RetrieveRequest, RetrieveResponse, SourceHealth,
-};
+use crate::types::{KnowledgeScope, RetrieveRequest, RetrieveResponse, SourceHealth};
 
 const DEFAULT_BASE_URL: &str = "http://127.0.0.1:8787";
 
@@ -37,7 +35,10 @@ impl YrtKnowledgeSource {
         }
     }
 
-    async fn get_json<T: for<'de> Deserialize<'de>>(&self, path: &str) -> desktopmax_core::Result<T> {
+    async fn get_json<T: for<'de> Deserialize<'de>>(
+        &self,
+        path: &str,
+    ) -> desktopmax_core::Result<T> {
         let url = format!("{}{}", self.base_url().trim_end_matches('/'), path);
         let resp = self
             .client
@@ -98,10 +99,7 @@ impl KnowledgeSource for YrtKnowledgeSource {
                 let latency = start.elapsed().as_millis() as u64;
                 match resp.json::<YrtHealth>().await {
                     Ok(body) => {
-                        let msg = body
-                            .message
-                            .or(body.status)
-                            .unwrap_or_else(|| "ok".into());
+                        let msg = body.message.or(body.status).unwrap_or_else(|| "ok".into());
                         let mut h = healthy_health(latency);
                         h.message = msg;
                         Ok(h)
@@ -132,7 +130,10 @@ impl KnowledgeSource for YrtKnowledgeSource {
             .collect())
     }
 
-    async fn retrieve(&self, request: RetrieveRequest) -> desktopmax_core::Result<RetrieveResponse> {
+    async fn retrieve(
+        &self,
+        request: RetrieveRequest,
+    ) -> desktopmax_core::Result<RetrieveResponse> {
         let scope_id = request
             .scope_id
             .as_deref()
@@ -164,16 +165,12 @@ impl KnowledgeSource for YrtKnowledgeSource {
         }
 
         let results: Vec<YrtSearchResult> = self.get_json(&path).await?;
-        let scope_name = self
-            .list_scopes()
-            .await
-            .ok()
-            .and_then(|scopes| {
-                scopes
-                    .into_iter()
-                    .find(|s| s.id == scope_id)
-                    .map(|s| s.name)
-            });
+        let scope_name = self.list_scopes().await.ok().and_then(|scopes| {
+            scopes
+                .into_iter()
+                .find(|s| s.id == scope_id)
+                .map(|s| s.name)
+        });
 
         let (chunks, citations) = map_yrt_results(self.id(), &results);
         let prompt_block = build_prompt_block(

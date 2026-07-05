@@ -1,14 +1,16 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
+use desktopmax_conversations::{settings_from_config, ConversationRuntime, EventBus};
 use desktopmax_core::provider::factory;
 use desktopmax_core::session::build_prompt_context;
 use desktopmax_core::{Agent, AppConfig, PromptRegistry, Session, SkillRegistry};
-use desktopmax_conversations::{settings_from_config, ConversationRuntime, EventBus};
-use desktopmax_prompts_store::{settings_from_config as prompts_settings_from_config, PromptStoreRuntime};
 use desktopmax_knowledge::KnowledgeRuntime;
 use desktopmax_memory::{settings_from_config as memory_settings_from_config, MemoryRuntime};
+use desktopmax_prompts_store::{
+    settings_from_config as prompts_settings_from_config, PromptStoreRuntime,
+};
 use uuid::Uuid;
 
 pub struct AppState {
@@ -50,7 +52,11 @@ impl AppState {
 
     pub fn reload_agent(&mut self) -> desktopmax_core::Result<()> {
         let provider = factory::from_config(&self.config)?;
-        let agent = Agent::from_parts(provider, self.prompts.clone_registry(), self.skills.clone_registry())?;
+        let agent = Agent::from_parts(
+            provider,
+            self.prompts.clone_registry(),
+            self.skills.clone_registry(),
+        )?;
         self.agent = Some(Arc::new(agent));
         Ok(())
     }
@@ -68,10 +74,12 @@ impl AppState {
         self.active_conversation_id = None;
     }
 
+    #[allow(dead_code)]
     pub fn clear_prompts_store(&mut self) {
         self.prompts_store = None;
     }
 
+    #[allow(dead_code)]
     pub fn prompts_registry(&self) -> &PromptRegistry {
         &self.prompts
     }
@@ -110,6 +118,7 @@ impl AppState {
         Ok(self.conversations.clone())
     }
 
+    #[allow(dead_code)]
     pub fn event_bus(&self) -> &EventBus {
         &self.events
     }
@@ -127,7 +136,9 @@ impl AppState {
         Ok(self.memory.clone())
     }
 
-    pub async fn knowledge(&mut self) -> desktopmax_core::Result<Option<Arc<tokio::sync::Mutex<KnowledgeRuntime>>>> {
+    pub async fn knowledge(
+        &mut self,
+    ) -> desktopmax_core::Result<Option<Arc<tokio::sync::Mutex<KnowledgeRuntime>>>> {
         if !self.config.knowledge.enabled {
             self.knowledge = None;
             return Ok(None);

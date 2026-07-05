@@ -2,7 +2,6 @@
 //! Run: YRT_INTEGRATION=1 cargo test -p desktopmax-knowledge -- --ignored
 
 use desktopmax_core::config::{KnowledgeSection, KnowledgeSourceEntry};
-use desktopmax_knowledge::source::KnowledgeSource;
 use desktopmax_knowledge::{KnowledgeRuntime, RetrieveRequest};
 
 #[tokio::test]

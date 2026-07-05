@@ -27,9 +27,19 @@ impl Default for AgentOptions {
 #[derive(Debug, Clone)]
 pub enum AgentEvent {
     TextDelta(String),
-    ToolUse { id: String, name: String, input: String },
-    ToolResult { name: String, content: String, is_error: bool },
-    TurnComplete { message: Message },
+    ToolUse {
+        id: String,
+        name: String,
+        input: String,
+    },
+    ToolResult {
+        name: String,
+        content: String,
+        is_error: bool,
+    },
+    TurnComplete {
+        message: Message,
+    },
     Error(String),
 }
 
@@ -101,9 +111,7 @@ impl Agent {
         loop {
             rounds += 1;
             if rounds > self.options.max_tool_rounds {
-                events.push(AgentEvent::Error(
-                    "max tool rounds exceeded".into(),
-                ));
+                events.push(AgentEvent::Error("max tool rounds exceeded".into()));
                 break;
             }
 
@@ -378,10 +386,7 @@ impl Agent {
             }
             "Grep" => {
                 let pattern = input.get("pattern").and_then(|v| v.as_str()).unwrap_or("");
-                let path = input
-                    .get("path")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(".");
+                let path = input.get("path").and_then(|v| v.as_str()).unwrap_or(".");
                 let full = resolve_path(&session.working_directory, path);
                 match grep_simple(&full, pattern) {
                     Ok(matches) => (matches, false),
@@ -400,10 +405,7 @@ impl Agent {
                     .get("description")
                     .and_then(|v| v.as_str())
                     .unwrap_or("sub-agent task");
-                let prompt = input
-                    .get("prompt")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
+                let prompt = input.get("prompt").and_then(|v| v.as_str()).unwrap_or("");
                 (
                     format!(
                         "Sub-agent '{description}' would run with prompt:\n{prompt}\n\n(Sub-agent execution is available in full desktop mode.)"
@@ -419,7 +421,7 @@ impl Agent {
     }
 }
 
-fn resolve_path(base: &PathBuf, path: &str) -> PathBuf {
+fn resolve_path(base: &std::path::Path, path: &str) -> PathBuf {
     let p = PathBuf::from(path);
     if p.is_absolute() {
         p
@@ -449,12 +451,7 @@ fn grep_simple(path: &std::path::Path, pattern: &str) -> Result<String, String> 
             if let Ok(content) = std::fs::read_to_string(entry.path()) {
                 for (i, line) in content.lines().enumerate() {
                     if re.is_match(line) {
-                        results.push(format!(
-                            "{}:{}:{}",
-                            entry.path().display(),
-                            i + 1,
-                            line
-                        ));
+                        results.push(format!("{}:{}:{}", entry.path().display(), i + 1, line));
                     }
                 }
             }

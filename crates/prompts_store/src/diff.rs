@@ -11,7 +11,9 @@ pub fn diff_versions(old: &str, new: &str) -> Vec<DiffLine> {
     let mut li = 0usize;
 
     while oi < old_lines.len() || ni < new_lines.len() {
-        if li < lcs.len() && oi < old_lines.len() && ni < new_lines.len()
+        if li < lcs.len()
+            && oi < old_lines.len()
+            && ni < new_lines.len()
             && old_lines[oi] == lcs[li]
             && new_lines[ni] == lcs[li]
         {
@@ -92,8 +94,14 @@ mod tests {
         let old = "line one\nline two\nline three";
         let new = "line one\nline changed\nline three";
         let diff = diff_versions(old, new);
-        assert!(diff.iter().any(|l| l.kind == DiffLineKind::Removed && l.text == "line two"));
-        assert!(diff.iter().any(|l| l.kind == DiffLineKind::Added && l.text == "line changed"));
-        assert!(diff.iter().any(|l| l.kind == DiffLineKind::Unchanged && l.text == "line one"));
+        assert!(diff
+            .iter()
+            .any(|l| l.kind == DiffLineKind::Removed && l.text == "line two"));
+        assert!(diff
+            .iter()
+            .any(|l| l.kind == DiffLineKind::Added && l.text == "line changed"));
+        assert!(diff
+            .iter()
+            .any(|l| l.kind == DiffLineKind::Unchanged && l.text == "line one"));
     }
 }

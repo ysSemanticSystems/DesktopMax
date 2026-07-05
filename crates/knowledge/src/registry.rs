@@ -25,7 +25,10 @@ impl KnowledgeRegistry {
             let source: Arc<dyn KnowledgeSource> = match entry.source_type.as_str() {
                 "yrt" | "youtube-recordings" => Arc::new(YrtKnowledgeSource::new(entry.clone())),
                 other => {
-                    warn!("unknown knowledge source type '{other}' for id {}", entry.id);
+                    warn!(
+                        "unknown knowledge source type '{other}' for id {}",
+                        entry.id
+                    );
                     continue;
                 }
             };

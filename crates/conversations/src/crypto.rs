@@ -87,9 +87,9 @@ impl CryptoContext {
             )));
         }
         let dk = load_secret_key()?;
-        let shared = dk.decapsulate_slice(&meta.kem_ciphertext).map_err(|e| {
-            ConversationsError::Crypto(format!("ML-KEM decapsulation failed: {e}"))
-        })?;
+        let shared = dk
+            .decapsulate_slice(&meta.kem_ciphertext)
+            .map_err(|e| ConversationsError::Crypto(format!("ML-KEM decapsulation failed: {e}")))?;
         let derived = DerivedKeys::from_shared(shared.as_ref());
         Ok(Self {
             _decapsulation_key: dk,
@@ -149,9 +149,9 @@ impl CryptoContext {
 
         let cipher = XChaCha20Poly1305::new_from_slice(&self.derived.content_key)
             .map_err(|e| ConversationsError::Crypto(e.to_string()))?;
-        let plaintext = cipher
-            .decrypt(nonce, ciphertext)
-            .map_err(|_| ConversationsError::Crypto("decryption failed (wrong key or tampered data)".into()))?;
+        let plaintext = cipher.decrypt(nonce, ciphertext).map_err(|_| {
+            ConversationsError::Crypto("decryption failed (wrong key or tampered data)".into())
+        })?;
         String::from_utf8(plaintext)
             .map_err(|e| ConversationsError::Crypto(format!("invalid UTF-8 after decrypt: {e}")))
     }
@@ -163,10 +163,7 @@ impl CryptoContext {
 
 fn parse_seed(bytes: &[u8]) -> Result<Seed> {
     Seed::try_from(bytes).map_err(|_| {
-        ConversationsError::Crypto(format!(
-            "ML-KEM seed must be 64 bytes, got {}",
-            bytes.len()
-        ))
+        ConversationsError::Crypto(format!("ML-KEM seed must be 64 bytes, got {}", bytes.len()))
     })
 }
 
@@ -219,13 +216,13 @@ fn store_test_seed(seed: &[u8]) {
 fn load_test_seed() -> Result<Vec<u8>> {
     #[cfg(test)]
     {
-        return TEST_MLKEM_SEED.with(|cell| {
+        TEST_MLKEM_SEED.with(|cell| {
             cell.borrow().clone().ok_or_else(|| {
                 ConversationsError::Crypto(
                     "test ML-KEM seed not set — call CryptoContext::initialize first".into(),
                 )
             })
-        });
+        })
     }
     #[cfg(not(test))]
     {

@@ -63,20 +63,30 @@ impl MemoryCategory {
         }
     }
 
-    pub fn from_str(s: &str) -> Option<Self> {
+    pub fn parse_category(s: &str) -> Option<Self> {
+        s.parse().ok()
+    }
+}
+
+impl std::str::FromStr for MemoryCategory {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "profile" => Some(Self::Profile),
-            "objective" => Some(Self::Objective),
-            "opinion" => Some(Self::Opinion),
-            "temporal" => Some(Self::Temporal),
-            "preference" => Some(Self::Preference),
-            "relationship" => Some(Self::Relationship),
-            "project" => Some(Self::Project),
-            "constraint" => Some(Self::Constraint),
-            _ => None,
+            "profile" => Ok(Self::Profile),
+            "objective" => Ok(Self::Objective),
+            "opinion" => Ok(Self::Opinion),
+            "temporal" => Ok(Self::Temporal),
+            "preference" => Ok(Self::Preference),
+            "relationship" => Ok(Self::Relationship),
+            "project" => Ok(Self::Project),
+            "constraint" => Ok(Self::Constraint),
+            _ => Err(()),
         }
     }
+}
 
+impl MemoryCategory {
     pub fn section_title(&self) -> &'static str {
         self.friendly_label()
     }

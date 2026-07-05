@@ -3,7 +3,10 @@ use crate::yrt::YrtSearchResult;
 
 const INSTRUCTION: &str = "Answer using the external knowledge below when relevant. Cite sources by title and kind (transcription, wiki, etc.). Say clearly when the provided evidence is insufficient.";
 
-pub fn map_yrt_results(source_id: &str, results: &[YrtSearchResult]) -> (Vec<KnowledgeChunk>, Vec<Citation>) {
+pub fn map_yrt_results(
+    source_id: &str,
+    results: &[YrtSearchResult],
+) -> (Vec<KnowledgeChunk>, Vec<Citation>) {
     let mut chunks = Vec::with_capacity(results.len());
     let mut citations = Vec::with_capacity(results.len());
 
@@ -41,7 +44,13 @@ fn citation_links(source_kind: &str, metadata: &serde_json::Value) -> Vec<Citati
             .get("start_ms")
             .or_else(|| metadata.get("start_seconds"))
             .and_then(|v| v.as_u64().or_else(|| v.as_i64().map(|n| n as u64)))
-            .map(|ms| if metadata.get("start_ms").is_some() { ms / 1000 } else { ms })
+            .map(|ms| {
+                if metadata.get("start_ms").is_some() {
+                    ms / 1000
+                } else {
+                    ms
+                }
+            })
             .unwrap_or(0);
         let url = if start_secs > 0 {
             format!("https://youtube.com/watch?v={video_id}&t={start_secs}")
@@ -59,10 +68,7 @@ fn citation_links(source_kind: &str, metadata: &serde_json::Value) -> Vec<Citati
             if let Some(patch) = metadata.get("patch").and_then(|v| v.as_str()) {
                 label = format!("{path} ({patch})");
             }
-            links.push(CitationLink {
-                label,
-                url: None,
-            });
+            links.push(CitationLink { label, url: None });
         }
     }
     if let Some(project) = metadata.get("project_name").and_then(|v| v.as_str()) {
@@ -109,7 +115,10 @@ pub fn build_prompt_block(
     block
 }
 
-pub fn format_for_injection(responses: &[crate::types::RetrieveResponse], max_chars: usize) -> String {
+pub fn format_for_injection(
+    responses: &[crate::types::RetrieveResponse],
+    max_chars: usize,
+) -> String {
     let mut combined = String::new();
     for response in responses {
         if response.prompt_block.is_empty() {
@@ -132,7 +141,10 @@ pub fn truncate_to_chars(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();
     }
-    format!("{}…", s.chars().take(max.saturating_sub(1)).collect::<String>())
+    format!(
+        "{}…",
+        s.chars().take(max.saturating_sub(1)).collect::<String>()
+    )
 }
 
 fn truncate_excerpt(s: &str, max: usize) -> String {
@@ -157,10 +169,11 @@ mod tests {
         let (chunks, citations) = map_yrt_results("youtube-recordings", &results);
         assert_eq!(chunks.len(), 2);
         assert_eq!(citations[0].source_kind, "transcription");
-        assert!(citations[0]
-            .links
-            .iter()
-            .any(|l| l.url.as_deref().unwrap_or("").contains("youtube.com")));
+        assert!(citations[0].links.iter().any(|l| l
+            .url
+            .as_deref()
+            .unwrap_or("")
+            .contains("youtube.com")));
     }
 
     #[test]

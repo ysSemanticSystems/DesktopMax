@@ -205,9 +205,8 @@ impl LlmProvider for AnthropicProvider {
                             };
                             match event.get("type").and_then(|v| v.as_str()) {
                                 Some("message_start") => {
-                                    if let Some(m) = event
-                                        .pointer("/message/model")
-                                        .and_then(|v| v.as_str())
+                                    if let Some(m) =
+                                        event.pointer("/message/model").and_then(|v| v.as_str())
                                     {
                                         model = m.to_string();
                                     }
@@ -262,8 +261,8 @@ impl LlmProvider for AnthropicProvider {
                                 }
                                 Some("content_block_stop") => {
                                     if let Some((id, name)) = current_tool.take() {
-                                        let input: Value = serde_json::from_str(&tool_input)
-                                            .unwrap_or(json!({}));
+                                        let input: Value =
+                                            serde_json::from_str(&tool_input).unwrap_or(json!({}));
                                         final_message.content.push(ContentBlock::ToolUse {
                                             id,
                                             name,
@@ -322,7 +321,9 @@ struct AnthropicUsage {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum AnthropicContentBlock {
-    Text { text: String },
+    Text {
+        text: String,
+    },
     ToolUse {
         id: String,
         name: String,

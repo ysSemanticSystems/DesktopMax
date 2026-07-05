@@ -9,15 +9,20 @@ use std::time::Duration;
 
 use bootstrap::{ensure_user_config, init_bundled_resources, start_background_services};
 
+use desktopmax_conversations::{
+    EventBus, ExportFormat, ForkMessageInput, UpdateConversationMetaInput,
+};
 use desktopmax_core::messages::Role;
 use desktopmax_core::provider::factory;
-use desktopmax_core::{estimate_tokens, AgentEvent, AppConfig, ContextBudget, ContextBudgetSegment, ModeId, ProviderKind, Session};
-use desktopmax_conversations::{EventBus, ExportFormat, ForkMessageInput, UpdateConversationMetaInput};
-use desktopmax_prompts_store::{
-    CreatePromptInput, CreateVersionInput, PromptVariable, VersionSource,
+use desktopmax_core::{
+    estimate_tokens, AgentEvent, AppConfig, ContextBudget, ContextBudgetSegment, ModeId,
+    ProviderKind, Session,
 };
 use desktopmax_knowledge::{CommandOutcome, KnowledgeRuntime};
 use desktopmax_memory::{MemoryCategory, MemoryConsolidator};
+use desktopmax_prompts_store::{
+    CreatePromptInput, CreateVersionInput, PromptVariable, VersionSource,
+};
 use serde::{Deserialize, Serialize};
 use state::AppState;
 use tauri::{ipc::Channel, AppHandle, Emitter, Manager, State};
@@ -87,12 +92,7 @@ async fn get_dashboard(state: State<'_, Mutex<AppState>>) -> Result<Dashboard, S
                         .map(|q| q.len())
                         .unwrap_or(0);
                 let stats = mem.store().stats(user_id).await.ok()?;
-                Some((
-                    true,
-                    pending_memory_count,
-                    pending_questions_count,
-                    stats.2,
-                ))
+                Some((true, pending_memory_count, pending_questions_count, stats.2))
             } else {
                 None
             }
@@ -432,7 +432,10 @@ async fn conversation_switch(
         &mut state.session,
         &loaded.messages,
     );
-    state.resolve_custom_system_prompt().await.map_err(|e| e.to_string())?;
+    state
+        .resolve_custom_system_prompt()
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(serde_json::json!({
         "conversation": {
             "id": loaded.conversation.id,
@@ -473,7 +476,8 @@ async fn conversation_append_message(
         .await
         .map_err(|e| e.to_string())?
         .ok_or("Conversations persistence is disabled.")?;
-    let conversation_id = uuid::Uuid::parse_str(&payload.conversation_id).map_err(|e| e.to_string())?;
+    let conversation_id =
+        uuid::Uuid::parse_str(&payload.conversation_id).map_err(|e| e.to_string())?;
     let role = match payload.role.as_str() {
         "assistant" => Role::Assistant,
         "system" => Role::System,
@@ -888,7 +892,11 @@ async fn prompt_get(
         .map_err(|e| e.to_string())?
         .ok_or("Prompt library is disabled.")?;
     let uuid = uuid::Uuid::parse_str(&id).map_err(|e| e.to_string())?;
-    let pv = rt.store().get_with_current(uuid).await.map_err(|e| e.to_string())?;
+    let pv = rt
+        .store()
+        .get_with_current(uuid)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(serde_json::json!({
         "prompt": prompt_to_json(&pv.prompt),
         "version": version_to_json(&pv.version),
@@ -907,7 +915,11 @@ async fn prompt_get_version(
         .map_err(|e| e.to_string())?
         .ok_or("Prompt library is disabled.")?;
     let vid = uuid::Uuid::parse_str(&version_id).map_err(|e| e.to_string())?;
-    let version = rt.store().get_version(vid).await.map_err(|e| e.to_string())?;
+    let version = rt
+        .store()
+        .get_version(vid)
+        .await
+        .map_err(|e| e.to_string())?;
     let prompt = rt
         .store()
         .get_prompt(version.prompt_id)
@@ -1047,7 +1059,11 @@ async fn prompt_version_list(
         .map_err(|e| e.to_string())?
         .ok_or("Prompt library is disabled.")?;
     let uuid = uuid::Uuid::parse_str(&prompt_id).map_err(|e| e.to_string())?;
-    let versions = rt.store().list_versions(uuid).await.map_err(|e| e.to_string())?;
+    let versions = rt
+        .store()
+        .list_versions(uuid)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(versions.iter().map(version_to_json).collect())
 }
 
@@ -1196,7 +1212,10 @@ async fn conversation_set_system_prompt(
                 state.session.custom_system_prompt = Some(body);
             }
         } else {
-            state.resolve_custom_system_prompt().await.map_err(|e| e.to_string())?;
+            state
+                .resolve_custom_system_prompt()
+                .await
+                .map_err(|e| e.to_string())?;
         }
     }
 
@@ -1224,8 +1243,8 @@ async fn get_context_budget(state: State<'_, Mutex<AppState>>) -> Result<Context
             agent.skills(),
             compact,
         );
-        let system = build_system_prompt(agent.prompts(), &state.session, &ctx, compact)
-            .unwrap_or_default();
+        let system =
+            build_system_prompt(agent.prompts(), &state.session, &ctx, compact).unwrap_or_default();
         segments.push(ContextBudgetSegment {
             label: "System prompt".into(),
             tokens: estimate_tokens(&system),
@@ -1276,9 +1295,19 @@ async fn send_message(
     app: AppHandle,
     state: State<'_, Mutex<AppState>>,
 ) -> Result<(), String> {
-    let (agent, memory_enabled, knowledge_enabled, conversations_enabled, provider_kind, model_name, cancel_flag) = {
+    let (
+        agent,
+        memory_enabled,
+        knowledge_enabled,
+        conversations_enabled,
+        provider_kind,
+        model_name,
+        cancel_flag,
+    ) = {
         let state = state.lock().await;
-        state.generation_cancel.store(false, std::sync::atomic::Ordering::Relaxed);
+        state
+            .generation_cancel
+            .store(false, std::sync::atomic::Ordering::Relaxed);
         let cancel_flag = state.generation_cancel.clone();
         let agent = state
             .agent
@@ -1327,14 +1356,20 @@ async fn send_message(
             }
         }
         if memory_enabled {
-            state.ensure_memory_session().await.map_err(|e| e.to_string())?;
+            state
+                .ensure_memory_session()
+                .await
+                .map_err(|e| e.to_string())?;
             if let Some(mem) = state.memory().await.map_err(|e| e.to_string())? {
                 mem.prepare_turn(&mut state.session, &message)
                     .await
                     .map_err(|e| e.to_string())?;
             }
         }
-        state.resolve_custom_system_prompt().await.map_err(|e| e.to_string())?;
+        state
+            .resolve_custom_system_prompt()
+            .await
+            .map_err(|e| e.to_string())?;
         if conversations_enabled {
             if let Some(conv_rt) = state.conversations().await.map_err(|e| e.to_string())? {
                 let title = state.session.title.clone();
@@ -1377,9 +1412,14 @@ async fn send_message(
         let result = async {
             let mut state = state_handle.lock().await;
             agent
-                .stream_send(&mut state.session, &message, |event| {
-                    let _ = send_chat(&channel, event);
-                }, Some(&cancel_flag))
+                .stream_send(
+                    &mut state.session,
+                    &message,
+                    |event| {
+                        let _ = send_chat(&channel, event);
+                    },
+                    Some(&cancel_flag),
+                )
                 .await
         }
         .await;
@@ -1419,10 +1459,9 @@ async fn send_message(
         // Persist messages & queue memories (non-blocking for user)
         let mut state = state_handle.lock().await;
         if conversations_enabled {
-            if let (Some(cid), Some(conv_rt)) = (
-                conversation_id,
-                state.conversations().await.ok().flatten(),
-            ) {
+            if let (Some(cid), Some(conv_rt)) =
+                (conversation_id, state.conversations().await.ok().flatten())
+            {
                 for msg in &state.session.messages[before_count..] {
                     let model = if msg.role == Role::Assistant {
                         Some(model_name.as_str())
@@ -1430,14 +1469,7 @@ async fn send_message(
                         None
                     };
                     match conv_rt
-                        .persist_message(
-                            cid,
-                            msg,
-                            model,
-                            Some(provider_label.as_str()),
-                            None,
-                            None,
-                        )
+                        .persist_message(cid, msg, model, Some(provider_label.as_str()), None, None)
                         .await
                     {
                         Ok(message_id) => {
@@ -1445,10 +1477,7 @@ async fn send_message(
                             if !text.is_empty() {
                                 let dims = state.config.memory.embedding_dimensions.max(384);
                                 let embedding = stub_embed(&text, dims);
-                                let _ = conv_rt
-                                    .store()
-                                    .embed_message(message_id, &embedding)
-                                    .await;
+                                let _ = conv_rt.store().embed_message(message_id, &embedding).await;
                             }
                         }
                         Err(e) => {
@@ -1536,12 +1565,21 @@ fn send_chat(channel: &Channel<ChatEvent>, event: AgentEvent) -> Result<(), Stri
 }
 
 #[tauri::command]
-async fn memory_list_pending(state: State<'_, Mutex<AppState>>) -> Result<Vec<serde_json::Value>, String> {
+async fn memory_list_pending(
+    state: State<'_, Mutex<AppState>>,
+) -> Result<Vec<serde_json::Value>, String> {
     let mut state = state.lock().await;
-    let mem = state.memory().await.map_err(|e| e.to_string())?
+    let mem = state
+        .memory()
+        .await
+        .map_err(|e| e.to_string())?
         .ok_or("Memory is not enabled. Turn it on in Settings.")?;
     let user_id = mem.store().ensure_user().await.map_err(|e| e.to_string())?;
-    let items = mem.store().list_pending(user_id).await.map_err(|e| e.to_string())?;
+    let items = mem
+        .store()
+        .list_pending(user_id)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(items
         .into_iter()
         .map(|p| {
@@ -1558,9 +1596,14 @@ async fn memory_list_pending(state: State<'_, Mutex<AppState>>) -> Result<Vec<se
 }
 
 #[tauri::command]
-async fn memory_list_saved(state: State<'_, Mutex<AppState>>) -> Result<Vec<serde_json::Value>, String> {
+async fn memory_list_saved(
+    state: State<'_, Mutex<AppState>>,
+) -> Result<Vec<serde_json::Value>, String> {
     let mut state = state.lock().await;
-    let mem = state.memory().await.map_err(|e| e.to_string())?
+    let mem = state
+        .memory()
+        .await
+        .map_err(|e| e.to_string())?
         .ok_or("Memory is not enabled.")?;
     let user_id = mem.store().ensure_user().await.map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -1595,22 +1638,34 @@ async fn memory_list_saved(state: State<'_, Mutex<AppState>>) -> Result<Vec<serd
 #[tauri::command]
 async fn memory_approve(id: String, state: State<'_, Mutex<AppState>>) -> Result<(), String> {
     let mut state = state.lock().await;
-    let mem = state.memory().await.map_err(|e| e.to_string())?
+    let mem = state
+        .memory()
+        .await
+        .map_err(|e| e.to_string())?
         .ok_or("Memory is not enabled.")?;
     let user_id = mem.store().ensure_user().await.map_err(|e| e.to_string())?;
     let uuid = uuid::Uuid::parse_str(&id).map_err(|e| e.to_string())?;
-    mem.store().approve_pending(user_id, uuid).await.map_err(|e| e.to_string())?;
+    mem.store()
+        .approve_pending(user_id, uuid)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 #[tauri::command]
 async fn memory_dismiss(id: String, state: State<'_, Mutex<AppState>>) -> Result<(), String> {
     let mut state = state.lock().await;
-    let mem = state.memory().await.map_err(|e| e.to_string())?
+    let mem = state
+        .memory()
+        .await
+        .map_err(|e| e.to_string())?
         .ok_or("Memory is not enabled.")?;
     let user_id = mem.store().ensure_user().await.map_err(|e| e.to_string())?;
     let uuid = uuid::Uuid::parse_str(&id).map_err(|e| e.to_string())?;
-    mem.store().reject_pending(user_id, uuid).await.map_err(|e| e.to_string())?;
+    mem.store()
+        .reject_pending(user_id, uuid)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -1621,7 +1676,10 @@ async fn memory_update(
     state: State<'_, Mutex<AppState>>,
 ) -> Result<(), String> {
     let mut state = state.lock().await;
-    let mem = state.memory().await.map_err(|e| e.to_string())?
+    let mem = state
+        .memory()
+        .await
+        .map_err(|e| e.to_string())?
         .ok_or("Memory is not enabled.")?;
     let user_id = mem.store().ensure_user().await.map_err(|e| e.to_string())?;
     let uuid = uuid::Uuid::parse_str(&id).map_err(|e| e.to_string())?;
@@ -1644,11 +1702,13 @@ async fn memory_add(
     state: State<'_, Mutex<AppState>>,
 ) -> Result<(), String> {
     let mut state = state.lock().await;
-    let mem = state.memory().await.map_err(|e| e.to_string())?
+    let mem = state
+        .memory()
+        .await
+        .map_err(|e| e.to_string())?
         .ok_or("Memory is not enabled.")?;
     let user_id = mem.store().ensure_user().await.map_err(|e| e.to_string())?;
-    let cat = MemoryCategory::from_str(&payload.category)
-        .unwrap_or(MemoryCategory::Profile);
+    let cat = MemoryCategory::parse_category(&payload.category).unwrap_or(MemoryCategory::Profile);
     mem.store()
         .add_manual_fact(user_id, cat, &payload.text, None)
         .await
@@ -1659,7 +1719,10 @@ async fn memory_add(
 #[tauri::command]
 async fn memory_delete(id: String, state: State<'_, Mutex<AppState>>) -> Result<(), String> {
     let mut state = state.lock().await;
-    let mem = state.memory().await.map_err(|e| e.to_string())?
+    let mem = state
+        .memory()
+        .await
+        .map_err(|e| e.to_string())?
         .ok_or("Memory is not enabled.")?;
     let user_id = mem.store().ensure_user().await.map_err(|e| e.to_string())?;
     let uuid = uuid::Uuid::parse_str(&id).map_err(|e| e.to_string())?;
@@ -1675,7 +1738,10 @@ async fn memory_list_questions(
     state: State<'_, Mutex<AppState>>,
 ) -> Result<Vec<serde_json::Value>, String> {
     let mut state = state.lock().await;
-    let mem = state.memory().await.map_err(|e| e.to_string())?
+    let mem = state
+        .memory()
+        .await
+        .map_err(|e| e.to_string())?
         .ok_or("Memory is not enabled.")?;
     let user_id = mem.store().ensure_user().await.map_err(|e| e.to_string())?;
     let questions = MemoryConsolidator::list_pending_resolutions(mem.store(), user_id)
@@ -1704,7 +1770,10 @@ async fn memory_resolve(
     state: State<'_, Mutex<AppState>>,
 ) -> Result<(), String> {
     let mut state = state.lock().await;
-    let mem = state.memory().await.map_err(|e| e.to_string())?
+    let mem = state
+        .memory()
+        .await
+        .map_err(|e| e.to_string())?
         .ok_or("Memory is not enabled.")?;
     let user_id = mem.store().ensure_user().await.map_err(|e| e.to_string())?;
     let qid = uuid::Uuid::parse_str(&question_id).map_err(|e| e.to_string())?;
@@ -1725,7 +1794,10 @@ async fn knowledge_list_sources(
         .map_err(|e| e.to_string())?
         .ok_or("Knowledge is not enabled. Turn it on in Settings.")?;
     let k = knowledge.lock().await;
-    let sources = k.list_sources(&state.session).await.map_err(|e| e.to_string())?;
+    let sources = k
+        .list_sources(&state.session)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(sources
         .into_iter()
         .map(|s| {

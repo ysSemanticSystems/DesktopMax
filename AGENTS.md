@@ -92,3 +92,4 @@ cargo run -p desktopmax-cli -- knowledge status
 - Minimal diffs; match existing Rust patterns in each crate.
 - Core must not depend on memory (avoid circular deps) — wire memory in CLI/app.
 - User-facing errors should mention `DESKTOPMAX_MEMORY_URL` and port 15433 when DB connection fails.
+- **Gitignore:** all runtime-data patterns (e.g. `/conversations/`, `/data/`) MUST be anchored to repo root (`/pattern/`). Unanchored patterns can shadow workspace crates — see commit 3d9e120 (808cb66 fresh-clone breakage).

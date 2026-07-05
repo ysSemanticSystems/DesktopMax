@@ -17,10 +17,7 @@ pub async fn ensure_memory_stack(database_url: &str, script: PathBuf) -> bool {
     }
 
     info!("starting memory stack via {}", script.display());
-    let root = script
-        .parent()
-        .and_then(|p| p.parent())
-        .map(PathBuf::from);
+    let root = script.parent().and_then(|p| p.parent()).map(PathBuf::from);
 
     let mut cmd = tokio::process::Command::new("bash");
     cmd.arg(&script).stdin(Stdio::null());

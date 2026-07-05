@@ -5,7 +5,7 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::types::{
-    ConversationRecord, MemoryCategory, MemoryFactRecord, MemorySettings, ExtractedFact,
+    ConversationRecord, ExtractedFact, MemoryCategory, MemoryFactRecord, MemorySettings,
 };
 use desktopmax_core::messages::Message;
 use desktopmax_core::{Error, Result};
@@ -45,12 +45,11 @@ impl MemoryStore {
         .map_err(|_| Error::Other(anyhow::anyhow!("memory db connect timed out")))?
         .map_err(|e| Error::Other(anyhow::anyhow!("memory db connect: {e}")))?;
 
-        let version: (i32,) = sqlx::query_as(
-            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-        )
-        .fetch_one(&pool)
-        .await
-        .map_err(|e| Error::Other(anyhow::anyhow!("schema check: {e}")))?;
+        let version: (i32,) =
+            sqlx::query_as("SELECT COALESCE(MAX(version), 0) FROM schema_migrations")
+                .fetch_one(&pool)
+                .await
+                .map_err(|e| Error::Other(anyhow::anyhow!("schema check: {e}")))?;
 
         let users: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users")
             .fetch_one(&pool)
@@ -114,7 +113,11 @@ impl MemoryStore {
         })
     }
 
-    pub async fn touch_conversation(&self, conversation_id: Uuid, title: Option<&str>) -> Result<()> {
+    pub async fn touch_conversation(
+        &self,
+        conversation_id: Uuid,
+        title: Option<&str>,
+    ) -> Result<()> {
         sqlx::query(
             r#"
             UPDATE conversations
@@ -130,11 +133,7 @@ impl MemoryStore {
         Ok(())
     }
 
-    pub async fn append_message(
-        &self,
-        conversation_id: Uuid,
-        message: &Message,
-    ) -> Result<Uuid> {
+    pub async fn append_message(&self, conversation_id: Uuid, message: &Message) -> Result<Uuid> {
         let role = match message.role {
             desktopmax_core::messages::Role::User => "user",
             desktopmax_core::messages::Role::Assistant => "assistant",
@@ -162,11 +161,7 @@ impl MemoryStore {
         Ok(row.get("id"))
     }
 
-    pub async fn recent_turn_text(
-        &self,
-        conversation_id: Uuid,
-        limit: i64,
-    ) -> Result<String> {
+    pub async fn recent_turn_text(&self, conversation_id: Uuid, limit: i64) -> Result<String> {
         let rows = sqlx::query(
             r#"
             SELECT role, text_content
@@ -222,7 +217,7 @@ impl MemoryStore {
                 let cat: String = r.get("category");
                 Some(MemoryFactRecord {
                     id: r.get("id"),
-                    category: MemoryCategory::from_str(&cat)?,
+                    category: MemoryCategory::parse_category(&cat)?,
                     object_text: r.get("object_text"),
                     subject: r.get("subject"),
                     confidence: r.get("confidence"),
@@ -264,7 +259,7 @@ impl MemoryStore {
                 let cat: String = r.get("category");
                 Some(MemoryFactRecord {
                     id: r.get("id"),
-                    category: MemoryCategory::from_str(&cat)?,
+                    category: MemoryCategory::parse_category(&cat)?,
                     object_text: r.get("object_text"),
                     subject: r.get("subject"),
                     confidence: r.get("confidence"),
@@ -346,8 +341,8 @@ impl MemoryStore {
             if fact.object_text.trim().is_empty() {
                 continue;
             }
-            let category = MemoryCategory::from_str(&fact.category)
-                .unwrap_or(MemoryCategory::Profile);
+            let category =
+                MemoryCategory::parse_category(&fact.category).unwrap_or(MemoryCategory::Profile);
             let confidence = fact.confidence.unwrap_or(0.75);
 
             if let Some(old_text) = &fact.supersedes_text {
@@ -493,12 +488,13 @@ impl MemoryStore {
         .await
         .map_err(|e| Error::Other(anyhow::anyhow!("stats: {e}")))?;
 
-        let facts: (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM memory_facts WHERE user_id = $1 AND is_active = TRUE")
-                .bind(user_id)
-                .fetch_one(&self.pool)
-                .await
-                .map_err(|e| Error::Other(anyhow::anyhow!("stats: {e}")))?;
+        let facts: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM memory_facts WHERE user_id = $1 AND is_active = TRUE",
+        )
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| Error::Other(anyhow::anyhow!("stats: {e}")))?;
 
         let episodes: (i64,) =
             sqlx::query_as("SELECT COUNT(*) FROM memory_episodes WHERE user_id = $1")
@@ -530,7 +526,7 @@ impl MemoryStore {
                 let cat: String = r.get("category");
                 Some(MemoryFactRecord {
                     id: r.get("id"),
-                    category: MemoryCategory::from_str(&cat)?,
+                    category: MemoryCategory::parse_category(&cat)?,
                     object_text: r.get("object_text"),
                     subject: r.get("subject"),
                     confidence: r.get("confidence"),
@@ -839,8 +835,8 @@ impl MemoryStore {
             if fact.object_text.trim().is_empty() {
                 continue;
             }
-            let category = MemoryCategory::from_str(&fact.category)
-                .unwrap_or(MemoryCategory::Profile);
+            let category =
+                MemoryCategory::parse_category(&fact.category).unwrap_or(MemoryCategory::Profile);
             sqlx::query(
                 r#"
                 INSERT INTO memory_pending (
@@ -876,7 +872,10 @@ impl MemoryStore {
         Ok(row.0)
     }
 
-    pub async fn list_pending(&self, user_id: Uuid) -> Result<Vec<crate::types::PendingMemoryRecord>> {
+    pub async fn list_pending(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<crate::types::PendingMemoryRecord>> {
         let rows = sqlx::query(
             r#"
             SELECT id, category, object_text, subject, confidence, created_at
@@ -896,7 +895,7 @@ impl MemoryStore {
                 let cat: String = r.get("category");
                 Some(crate::types::PendingMemoryRecord {
                     id: r.get("id"),
-                    category: MemoryCategory::from_str(&cat)?,
+                    category: MemoryCategory::parse_category(&cat)?,
                     object_text: r.get("object_text"),
                     subject: r.get("subject"),
                     confidence: r.get("confidence"),

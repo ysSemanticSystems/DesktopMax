@@ -54,10 +54,10 @@ impl MessageRecord {
     pub fn searchable_text(&self) -> String {
         self.content
             .iter()
-            .filter_map(|block| match block {
-                ContentBlock::Text { text } => Some(text.as_str()),
-                ContentBlock::ToolUse { name, .. } => Some(name.as_str()),
-                ContentBlock::ToolResult { content, .. } => Some(content.as_str()),
+            .map(|block| match block {
+                ContentBlock::Text { text } => text.as_str(),
+                ContentBlock::ToolUse { name, .. } => name.as_str(),
+                ContentBlock::ToolResult { content, .. } => content.as_str(),
             })
             .collect::<Vec<_>>()
             .join(" ")

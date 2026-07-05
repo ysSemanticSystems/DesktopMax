@@ -75,13 +75,9 @@ impl MemoryRuntime {
         if !self.settings.inject_into_prompt {
             return Ok(());
         }
-        let ctx = MemoryRetriever::build_context(
-            &self.store,
-            self.user_id,
-            user_input,
-            &self.settings,
-        )
-        .await?;
+        let ctx =
+            MemoryRetriever::build_context(&self.store, self.user_id, user_input, &self.settings)
+                .await?;
         let pending = if self.settings.require_approval {
             vec![]
         } else {
@@ -102,13 +98,20 @@ impl MemoryRuntime {
         Ok(())
     }
 
-    pub async fn persist_message(&self, session: &Session, message: &Message) -> Result<Option<Uuid>> {
+    pub async fn persist_message(
+        &self,
+        session: &Session,
+        message: &Message,
+    ) -> Result<Option<Uuid>> {
         let Some(conversation_id) = session.db_conversation_id else {
             return Ok(None);
         };
         let id = self.store.append_message(conversation_id, message).await?;
         if let Some(title) = &session.title {
-            let _ = self.store.touch_conversation(conversation_id, Some(title)).await;
+            let _ = self
+                .store
+                .touch_conversation(conversation_id, Some(title))
+                .await;
         }
         Ok(Some(id))
     }

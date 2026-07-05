@@ -61,10 +61,7 @@ fn export_chatml_jsonl(data: &ConversationWithPath) -> Result<String> {
                 "content": msg.searchable_text(),
             }]
         });
-        lines.push(
-            serde_json::to_string(&line)
-                .map_err(|e| ConversationsError::Other(e.into()))?,
-        );
+        lines.push(serde_json::to_string(&line).map_err(|e| ConversationsError::Other(e.into()))?);
     }
     Ok(lines.join("\n"))
 }
