@@ -7,12 +7,14 @@ pub mod prompts;
 pub mod provider;
 pub mod session;
 pub mod skills;
+pub mod tokens;
 
 pub use agent::{Agent, AgentEvent, AgentOptions};
-pub use config::{AppConfig, ProviderKind};
+pub use config::{AppConfig, PromptsSection, ProviderKind};
 pub use error::{Error, Result};
 pub use messages::{ContentBlock, Message, Role, ToolDefinition, ToolResult};
 pub use prompts::{ModeId, PromptBundle, PromptRegistry};
 pub use provider::{CompletionRequest, CompletionResponse, LlmProvider, ModelInfo, StreamChunk};
 pub use session::Session;
 pub use skills::{Skill, SkillRegistry};
+pub use tokens::{estimate_tokens, ContextBudget, ContextBudgetSegment};

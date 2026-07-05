@@ -9,6 +9,14 @@ let dashboard = null;
 let streaming = false;
 let currentAssistantEl = null;
 let memoryPollTimer = null;
+let activeConversationId = null;
+let historyFilter = "active";
+let canContinue = false;
+let activePromptVersionId = null;
+let activePromptTitle = null;
+let editorPromptId = null;
+let editorVersionId = null;
+let editorVersions = [];
 
 // --- Navigation ---
 $$(".nav-link").forEach((btn) => {
@@ -23,7 +31,11 @@ function showView(name) {
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
   if (name === "memory") refreshMemoryView();
   if (name === "knowledge") refreshKnowledgeView();
-  if (name === "chat") updateChatHeader();
+  if (name === "chat") {
+    updateChatHeader();
+    refreshHistoryList();
+    refreshContextBudget();
+  }
   if (name === "settings") loadSettings();
 }
 
@@ -31,6 +43,9 @@ function showView(name) {
 async function refreshDashboard() {
   try {
     dashboard = await invoke("get_dashboard");
+    if (dashboard?.active_conversation_id) {
+      activeConversationId = dashboard.active_conversation_id;
+    }
     updateConnectionPill();
     updateMemoryBadges();
     updateScopeChip();
@@ -116,6 +131,9 @@ function updateSendState() {
   const input = $("#chat-input");
   const canSend = dashboard?.connected && input.value.trim() && !streaming;
   $("#send-btn").disabled = !canSend;
+  $("#stop-btn")?.classList.toggle("hidden", !streaming);
+  $("#send-btn")?.classList.toggle("hidden", streaming);
+  $("#continue-btn")?.classList.toggle("hidden", streaming || !canContinue);
 }
 
 // --- Chat ---
@@ -140,6 +158,7 @@ async function sendMessage() {
   if (!text || streaming || !dashboard?.connected) return;
 
   streaming = true;
+  canContinue = false;
   input.value = "";
   input.style.height = "auto";
   updateSendState();
@@ -215,6 +234,9 @@ function handleChatEvent(payload) {
     currentAssistantEl = null;
     updateSendState();
     scheduleMemoryRefresh();
+    refreshHistoryList();
+    refreshContextBudget();
+    if (activeConversationId) refreshBranchBar();
   }
 }
 
@@ -228,6 +250,23 @@ function scheduleMemoryRefresh() {
 }
 
 $("#send-btn").addEventListener("click", sendMessage);
+$("#stop-btn")?.addEventListener("click", async () => {
+  try {
+    await invoke("stop_generation");
+    canContinue = true;
+    updateSendState();
+  } catch (e) {
+    console.error(e);
+  }
+});
+
+$("#continue-btn")?.addEventListener("click", async () => {
+  canContinue = false;
+  updateSendState();
+  const input = $("#chat-input");
+  input.value = "Please continue your previous response from where you left off.";
+  await sendMessage();
+});
 $("#chat-input").addEventListener("input", () => {
   const ta = $("#chat-input");
   ta.style.height = "auto";
@@ -627,6 +666,8 @@ async function loadSettings() {
     $$(`input[name="mode"][value="${s.mode}"]`).forEach((r) => (r.checked = true));
     $("#memory-enabled").checked = s.memory_enabled;
     $("#knowledge-enabled").checked = s.knowledge_enabled;
+    if ($("#conversations-enabled")) $("#conversations-enabled").checked = s.conversations_enabled ?? true;
+    if ($("#conversations-encrypt")) $("#conversations-encrypt").checked = s.conversations_encrypt ?? false;
     if (s.lmstudio_url) $("#lmstudio-url").value = s.lmstudio_url;
     savedModelId = s.model || "";
     toggleProviderFields(s.provider);
@@ -647,6 +688,8 @@ function getSettingsPayload() {
     model,
     memory_enabled: $("#memory-enabled").checked,
     knowledge_enabled: $("#knowledge-enabled").checked,
+    conversations_enabled: $("#conversations-enabled")?.checked ?? true,
+    conversations_encrypt: $("#conversations-encrypt")?.checked ?? false,
     lmstudio_url: provider === "lmstudio" ? $("#lmstudio-url").value.trim() : undefined,
     api_key: provider === "anthropic" && apiKey ? apiKey : undefined,
   };
@@ -875,6 +918,594 @@ function toast(msg, isError = false) {
   toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
 }
 
+// --- History sidebar ---
+function relativeTime(iso) {
+  const d = new Date(iso);
+  const diff = Date.now() - d.getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return d.toLocaleDateString();
+}
+
+async function refreshHistoryList() {
+  const list = $("#history-list");
+  if (!list) return;
+  try {
+    const includeArchived = historyFilter === "archived";
+    const items = await invoke("conversation_list", { includeArchived });
+    list.innerHTML = "";
+    for (const c of items) {
+      if (historyFilter === "pinned" && !c.pinned) continue;
+      if (historyFilter === "active" && c.archived) continue;
+      const li = document.createElement("li");
+      li.className = "history-item" + (activeConversationId === c.id ? " active" : "");
+      li.dataset.id = c.id;
+      const title = c.title || "Untitled chat";
+      li.innerHTML = `
+        <div class="history-item-title">${escapeHtml(title)}</div>
+        <div class="history-item-meta">
+          ${c.pinned ? "📌" : ""}
+          ${c.archived ? "📦" : ""}
+          <span>${relativeTime(c.updated_at)}</span>
+        </div>
+        ${c.tags?.length ? `<div class="history-item-tags">${c.tags.map((t) => `<span class="tag-chip">${escapeHtml(t)}</span>`).join("")}</div>` : ""}
+        <div class="history-item-actions">
+          <button type="button" data-action="pin">${c.pinned ? "Unpin" : "Pin"}</button>
+          <button type="button" data-action="archive">${c.archived ? "Unarchive" : "Archive"}</button>
+          <button type="button" data-action="tag">Tag</button>
+        </div>
+      `;
+      li.querySelector(".history-item-title")?.addEventListener("click", () => loadConversation(c.id));
+      li.querySelector(".history-item-meta")?.addEventListener("click", () => loadConversation(c.id));
+      li.querySelector('[data-action="pin"]')?.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        try {
+          await invoke("conversation_update_meta", { payload: { id: c.id, pinned: !c.pinned } });
+          await refreshHistoryList();
+        } catch (err) {
+          toast(String(err), true);
+        }
+      });
+      li.querySelector('[data-action="archive"]')?.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        try {
+          await invoke("conversation_update_meta", { payload: { id: c.id, archived: !c.archived } });
+          await refreshHistoryList();
+        } catch (err) {
+          toast(String(err), true);
+        }
+      });
+      li.querySelector('[data-action="tag"]')?.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const tag = prompt("Add tag:");
+        if (!tag?.trim()) return;
+        try {
+          await invoke("conversation_add_tag", { conversation_id: c.id, tag: tag.trim() });
+          await refreshHistoryList();
+        } catch (err) {
+          toast(String(err), true);
+        }
+      });
+      list.appendChild(li);
+    }
+  } catch (e) {
+    console.error("history list", e);
+  }
+}
+
+async function refreshBranchBar() {
+  const bar = $("#branch-bar");
+  if (!bar || !activeConversationId) {
+    bar?.classList.add("hidden");
+    return;
+  }
+  try {
+    const forks = await invoke("conversation_branches", { conversation_id: activeConversationId });
+    if (!forks?.length) {
+      bar.classList.add("hidden");
+      bar.innerHTML = "";
+      return;
+    }
+    bar.classList.remove("hidden");
+    bar.innerHTML = "";
+    for (const fork of forks) {
+      const group = document.createElement("div");
+      group.className = "branch-group";
+      const label = document.createElement("div");
+      label.className = "branch-group-label";
+      label.textContent = `${fork.role} fork`;
+      group.appendChild(label);
+      const options = document.createElement("div");
+      options.className = "branch-options";
+      for (const sib of fork.siblings) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "branch-option" + (sib.is_active ? " active" : "");
+        btn.textContent = sib.preview || "(empty)";
+        btn.title = sib.preview || "";
+        btn.addEventListener("click", async () => {
+          if (sib.is_active) return;
+          try {
+            const data = await invoke("conversation_set_active_branch", { message_id: sib.message_id });
+            renderConversationMessages(data.messages);
+            refreshBranchBar();
+            refreshContextBudget();
+          } catch (err) {
+            toast(String(err), true);
+          }
+        });
+        options.appendChild(btn);
+      }
+      group.appendChild(options);
+      bar.appendChild(group);
+    }
+  } catch (e) {
+    bar.classList.add("hidden");
+    console.error("branch bar", e);
+  }
+}
+
+async function loadConversation(id) {
+  try {
+    const data = await invoke("conversation_switch", { id });
+    activeConversationId = data.conversation.id;
+    canContinue = false;
+    activePromptVersionId = data.conversation.system_prompt_version_id || null;
+    if (activePromptVersionId) {
+      try {
+        const pv = await invoke("prompt_get_version", { version_id: activePromptVersionId });
+        activePromptTitle = pv.prompt.title;
+      } catch {
+        activePromptTitle = "Custom prompt";
+      }
+    } else {
+      activePromptTitle = null;
+    }
+    updatePromptChip();
+    renderConversationMessages(data.messages);
+    refreshHistoryList();
+    refreshContextBudget();
+    refreshBranchBar();
+  } catch (e) {
+    toast(String(e), true);
+  }
+}
+
+function renderConversationMessages(messages) {
+  const container = $("#messages");
+  container.innerHTML = "";
+  if (!messages.length) {
+    container.innerHTML = `<div class="welcome" id="welcome"><h2>Empty conversation</h2><p>Send a message to continue.</p></div>`;
+    return;
+  }
+  for (const m of messages) {
+    appendMessage(m.role, m.content);
+  }
+}
+
+$("#new-chat-btn")?.addEventListener("click", async () => {
+  try {
+    const data = await invoke("conversation_create", { payload: { title: null, mode: null } });
+    activeConversationId = data.id;
+    $("#messages").innerHTML = `<div class="welcome" id="welcome"><h2>Welcome back</h2><p>Start a new conversation.</p></div>`;
+    refreshHistoryList();
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
+
+$$(".filter-chip").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    historyFilter = btn.dataset.filter;
+    $$(".filter-chip").forEach((b) => b.classList.toggle("active", b === btn));
+    refreshHistoryList();
+  });
+});
+
+let searchTimer = null;
+$("#history-search")?.addEventListener("input", (e) => {
+  clearTimeout(searchTimer);
+  const q = e.target.value.trim();
+  if (!q) {
+    refreshHistoryList();
+    return;
+  }
+  searchTimer = setTimeout(async () => {
+    const semantic = $("#semantic-search-toggle")?.checked;
+    try {
+      const hits = await invoke(semantic ? "conversation_semantic_search" : "conversation_search", {
+        query: q,
+        limit: 30,
+      });
+      const list = $("#history-list");
+      list.innerHTML = "";
+      for (const h of hits) {
+        const li = document.createElement("li");
+        li.className = "history-item";
+        li.innerHTML = `
+          <div class="history-item-title">${escapeHtml(h.snippet)}</div>
+          <div class="history-item-meta"><span>${h.role}</span></div>
+        `;
+        li.addEventListener("click", () => loadConversation(h.conversation_id));
+        list.appendChild(li);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }, 300);
+});
+
+// --- Context budget ---
+const BUDGET_COLORS = {
+  "System prompt": "system",
+  Memory: "memory",
+  Knowledge: "knowledge",
+  History: "history",
+};
+
+async function refreshContextBudget() {
+  const wrap = $("#context-budget");
+  const bar = $("#budget-bar");
+  const label = $("#budget-label");
+  if (!wrap || !bar) return;
+  try {
+    const budget = await invoke("get_context_budget");
+    if (!budget?.segments?.length) {
+      wrap.classList.add("hidden");
+      return;
+    }
+    wrap.classList.remove("hidden");
+    bar.innerHTML = "";
+    for (const seg of budget.segments) {
+      if (seg.tokens === 0) continue;
+      const pct = (seg.tokens / budget.model_context_limit) * 100;
+      const el = document.createElement("div");
+      el.className = `budget-segment ${BUDGET_COLORS[seg.label] || "history"}`;
+      el.style.width = `${Math.max(pct, 0.5)}%`;
+      el.title = `${seg.label}: ~${seg.tokens.toLocaleString()} tokens`;
+      bar.appendChild(el);
+    }
+    const pct = budget.percent_used.toFixed(1);
+    label.textContent = `~${budget.total_tokens.toLocaleString()} / ${budget.model_context_limit.toLocaleString()} tokens (${pct}%)`;
+    label.classList.toggle("warn", budget.percent_used > 90);
+  } catch (e) {
+    wrap.classList.add("hidden");
+  }
+}
+
+// --- Export ---
+$("#export-btn")?.addEventListener("click", () => {
+  $("#export-dropdown")?.classList.toggle("hidden");
+});
+
+$$("#export-dropdown button").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    $("#export-dropdown")?.classList.add("hidden");
+    if (!activeConversationId) {
+      toast("No conversation to export");
+      return;
+    }
+    try {
+      const text = await invoke("conversation_export", {
+        id: activeConversationId,
+        format: btn.dataset.format,
+      });
+      await navigator.clipboard.writeText(text);
+      toast(`Copied ${btn.dataset.format} to clipboard`);
+    } catch (e) {
+      toast(String(e), true);
+    }
+  });
+});
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".export-menu-wrap")) {
+    $("#export-dropdown")?.classList.add("hidden");
+  }
+});
+
+// --- Prompt library (Cmd/Ctrl-K) ---
+function openPromptSwitcher() {
+  $("#prompt-switcher")?.classList.remove("hidden");
+  $("#prompt-switcher-backdrop")?.classList.remove("hidden");
+  $("#prompt-search-input")?.focus();
+  refreshPromptSwitcherList();
+}
+
+function closePromptSwitcher() {
+  $("#prompt-switcher")?.classList.add("hidden");
+  $("#prompt-switcher-backdrop")?.classList.add("hidden");
+}
+
+function openPromptEditor() {
+  $("#prompt-editor")?.classList.remove("hidden");
+  $("#prompt-editor-backdrop")?.classList.remove("hidden");
+}
+
+function closePromptEditor() {
+  $("#prompt-editor")?.classList.add("hidden");
+  $("#prompt-editor-backdrop")?.classList.add("hidden");
+  $("#prompt-diff-view")?.classList.add("hidden");
+}
+
+function updatePromptChip() {
+  const chip = $("#prompt-chip");
+  const text = $("#prompt-chip-text");
+  if (!chip || !text) return;
+  if (activePromptTitle) {
+    chip.classList.remove("hidden");
+    text.textContent = `📝 ${activePromptTitle}`;
+  } else {
+    chip.classList.add("hidden");
+  }
+}
+
+async function refreshPromptSwitcherList(query = "") {
+  const list = $("#prompt-switcher-list");
+  if (!list) return;
+  try {
+    const items = query.trim()
+      ? await invoke("prompt_search", { query: query.trim(), limit: 40 })
+      : await invoke("prompt_list", { includeArchived: false });
+    list.innerHTML = "";
+    for (const p of items) {
+      const li = document.createElement("li");
+      li.className = "prompt-list-item";
+      const title = p.title || p.slug;
+      const slug = p.slug || "";
+      const snippet = p.snippet || slug;
+      li.innerHTML = `
+        <div class="title">${escapeHtml(title)}</div>
+        <div class="meta">${escapeHtml(slug)}${p.is_vendored ? " · vendored" : ""}${p.tags?.length ? ` · ${p.tags.map((t) => escapeHtml(t)).join(", ")}` : ""}</div>
+        ${query ? `<div class="meta">${escapeHtml(snippet)}</div>` : ""}
+      `;
+      li.addEventListener("click", () => selectPrompt(p.prompt_id || p.id));
+      list.appendChild(li);
+    }
+  } catch (e) {
+    list.innerHTML = `<li class="prompt-list-item"><div class="meta">${escapeHtml(String(e))}</div></li>`;
+  }
+}
+
+async function selectPrompt(promptId) {
+  try {
+    const data = await invoke("prompt_get", { id: promptId });
+    editorPromptId = data.prompt.id;
+    editorVersionId = data.version.id;
+    await openPromptEditorFor(data);
+    closePromptSwitcher();
+  } catch (e) {
+    toast(String(e), true);
+  }
+}
+
+function renderVariablePanel(variables) {
+  const panel = $("#prompt-variable-panel");
+  if (!panel) return {};
+  panel.innerHTML = "";
+  if (!variables?.length) {
+    panel.classList.add("hidden");
+    return {};
+  }
+  panel.classList.remove("hidden");
+  const inputs = {};
+  for (const v of variables) {
+    const wrap = document.createElement("div");
+    const label = document.createElement("label");
+    label.textContent = v.name;
+    wrap.appendChild(label);
+    if (v.type === "enum") {
+      const sel = document.createElement("select");
+      for (const opt of v.options || []) {
+        const o = document.createElement("option");
+        o.value = opt;
+        o.textContent = opt;
+        if (opt === v.default) o.selected = true;
+        sel.appendChild(o);
+      }
+      wrap.appendChild(sel);
+      inputs[v.name] = sel;
+    } else {
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.value = v.default || "";
+      wrap.appendChild(inp);
+      inputs[v.name] = inp;
+    }
+    panel.appendChild(wrap);
+  }
+  return inputs;
+}
+
+function collectVariableValues(inputs) {
+  const values = {};
+  for (const [name, el] of Object.entries(inputs)) {
+    values[name] = el.value;
+  }
+  return values;
+}
+
+async function openPromptEditorFor(data) {
+  $("#prompt-editor-title").textContent = data.prompt.title;
+  $("#prompt-editor-body").value = data.version.body;
+  $("#prompt-fork-btn").classList.toggle("hidden", !data.prompt.is_vendored);
+  renderVariablePanel(data.version.variables);
+  editorVersions = await invoke("prompt_version_list", { prompt_id: data.prompt.id });
+  const vlist = $("#prompt-version-list");
+  if (vlist) {
+    vlist.innerHTML = "<strong>Versions:</strong> ";
+    for (const v of editorVersions) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = `v${v.version}${v.id === data.version.id ? " (current)" : ""}`;
+      btn.addEventListener("click", async () => {
+        editorVersionId = v.id;
+        $("#prompt-editor-body").value = v.body;
+        renderVariablePanel(v.variables);
+      });
+      vlist.appendChild(btn);
+    }
+  }
+  openPromptEditor();
+}
+
+async function applyPromptToChat(versionId, variableValues = {}) {
+  if (!activeConversationId) {
+    toast("Start or select a conversation first", true);
+    return;
+  }
+  try {
+    await invoke("conversation_set_system_prompt", {
+      payload: {
+        conversation_id: activeConversationId,
+        version_id: versionId,
+        variable_values: Object.keys(variableValues).length ? variableValues : null,
+      },
+    });
+    activePromptVersionId = versionId;
+    activePromptTitle = $("#prompt-editor-title")?.textContent || "Custom prompt";
+    updatePromptChip();
+    refreshContextBudget();
+    toast("System prompt applied");
+    closePromptEditor();
+  } catch (e) {
+    toast(String(e), true);
+  }
+}
+
+async function clearConversationPrompt() {
+  if (!activeConversationId) return;
+  try {
+    await invoke("conversation_set_system_prompt", {
+      payload: { conversation_id: activeConversationId, version_id: null },
+    });
+    activePromptVersionId = null;
+    activePromptTitle = null;
+    updatePromptChip();
+    refreshContextBudget();
+    toast("Using default mode prompt");
+    closePromptSwitcher();
+  } catch (e) {
+    toast(String(e), true);
+  }
+}
+
+$("#prompt-chip")?.addEventListener("click", openPromptSwitcher);
+$("#close-prompt-switcher")?.addEventListener("click", closePromptSwitcher);
+$("#prompt-switcher-backdrop")?.addEventListener("click", closePromptSwitcher);
+$("#close-prompt-editor")?.addEventListener("click", closePromptEditor);
+$("#prompt-editor-backdrop")?.addEventListener("click", closePromptEditor);
+$("#prompt-clear-btn")?.addEventListener("click", clearConversationPrompt);
+
+$("#prompt-search-input")?.addEventListener("input", (e) => {
+  clearTimeout(window._promptSearchTimer);
+  window._promptSearchTimer = setTimeout(() => refreshPromptSwitcherList(e.target.value), 200);
+});
+
+$("#prompt-apply-btn")?.addEventListener("click", async () => {
+  const values = {};
+  $("#prompt-variable-panel")?.querySelectorAll("label").forEach((label) => {
+    const field = label.nextElementSibling;
+    if (field) values[label.textContent] = field.value;
+  });
+  await applyPromptToChat(editorVersionId, values);
+});
+
+$("#prompt-save-version-btn")?.addEventListener("click", async () => {
+  if (!editorPromptId) return;
+  try {
+    const body = $("#prompt-editor-body").value;
+    const current = await invoke("prompt_get", { id: editorPromptId });
+    const version = await invoke("prompt_version_create", {
+      payload: {
+        prompt_id: editorPromptId,
+        body,
+        variables: current.version.variables,
+        parent_version_id: editorVersionId,
+        note: "Edited in DesktopMax",
+      },
+    });
+    editorVersionId = version.id;
+    toast(`Saved version ${version.version}`);
+    await openPromptEditorFor(await invoke("prompt_get", { id: editorPromptId }));
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
+
+$("#prompt-fork-btn")?.addEventListener("click", async () => {
+  if (!editorPromptId) return;
+  try {
+    const forked = await invoke("prompt_fork", { id: editorPromptId });
+    editorPromptId = forked.prompt.id;
+    editorVersionId = forked.version.id;
+    await openPromptEditorFor(forked);
+    toast("Fork created — you can edit and save");
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
+
+$("#prompt-rollback-btn")?.addEventListener("click", async () => {
+  if (!editorPromptId || editorVersions.length < 2) {
+    toast("No prior version to rollback to", true);
+    return;
+  }
+  const prior = editorVersions.find((v) => v.id !== editorVersionId) || editorVersions[1];
+  try {
+    await invoke("prompt_set_current_version", {
+      prompt_id: editorPromptId,
+      version_id: prior.id,
+    });
+    toast(`Rolled back to v${prior.version}`);
+    await openPromptEditorFor(await invoke("prompt_get", { id: editorPromptId }));
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
+
+$("#prompt-diff-btn")?.addEventListener("click", async () => {
+  if (editorVersions.length < 2) {
+    toast("Need at least two versions to diff", true);
+    return;
+  }
+  const other = editorVersions.find((v) => v.id !== editorVersionId) || editorVersions[1];
+  try {
+    const lines = await invoke("prompt_diff", {
+      from_version_id: other.id,
+      to_version_id: editorVersionId,
+    });
+    const view = $("#prompt-diff-view");
+    view.classList.remove("hidden");
+    view.innerHTML = lines
+      .map((l) => {
+        const cls = l.kind === "added" ? "added" : l.kind === "removed" ? "removed" : "";
+        const prefix = l.kind === "added" ? "+ " : l.kind === "removed" ? "- " : "  ";
+        return `<div class="${cls}">${escapeHtml(prefix + l.text)}</div>`;
+      })
+      .join("");
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    const chatView = $("#view-chat");
+    if (chatView?.classList.contains("active")) openPromptSwitcher();
+  }
+  if (e.key === "Escape") {
+    closePromptSwitcher();
+    closePromptEditor();
+  }
+});
+
 // --- Init ---
 (async () => {
   try {
@@ -885,7 +1516,16 @@ function toast(msg, isError = false) {
   } catch (e) {
     console.error("Failed to register memory listener", e);
   }
-  refreshDashboard();
+  refreshDashboard().then(async () => {
+    if (activeConversationId) {
+      try {
+        await loadConversation(activeConversationId);
+      } catch (e) {
+        console.error("load active conversation", e);
+      }
+    }
+  });
   loadSettings();
+  refreshHistoryList();
   updateSendState();
 })();

@@ -38,6 +38,10 @@ pub struct Session {
     pub knowledge_force_retrieve: bool,
     pub db_conversation_id: Option<Uuid>,
     pub db_user_id: Option<Uuid>,
+    /// Active custom system prompt version from prompts_store (Phase 2).
+    pub system_prompt_version_id: Option<Uuid>,
+    /// Resolved system prompt body (cached at composition root).
+    pub custom_system_prompt: Option<String>,
 }
 
 impl Session {
@@ -57,6 +61,8 @@ impl Session {
             knowledge_force_retrieve: false,
             db_conversation_id: None,
             db_user_id: None,
+            system_prompt_version_id: None,
+            custom_system_prompt: None,
         }
     }
 
@@ -151,6 +157,11 @@ pub fn build_system_prompt(
     ctx: &PromptContext,
     compact: bool,
 ) -> crate::Result<String> {
+    if let Some(custom) = &session.custom_system_prompt {
+        if !custom.is_empty() {
+            return Ok(custom.clone());
+        }
+    }
     let bundle = if compact {
         registry.build_compact(session.mode, ctx)?
     } else {

@@ -47,6 +47,7 @@ Environment overrides:
 - `DESKTOPMAX_PROVIDER=lmstudio`
 - `DESKTOPMAX_LMSTUDIO_URL`
 - `DESKTOPMAX_MODEL`
+- `DESKTOPMAX_CONVERSATIONS_ENABLED` / `DESKTOPMAX_CONVERSATIONS_DB`
 
 ### 2. Desktop app (recommended)
 
@@ -70,6 +71,8 @@ The app is the primary interface:
 - **Settings** — connect Claude or a local LM Studio model, toggle memory, test your connection
 
 Nothing is saved to long-term memory without your approval. A subtle badge (“2 memories to review”) appears while you chat; open the review panel anytime without interrupting the conversation.
+
+**Conversation history** is persisted locally in SQLite (`~/.config/desktopmax/conversations.db`) by default. Every chat turn is saved automatically; use Tauri commands or Phase 1 history UI to browse past threads. See [docs/CONVERSATIONS.md](docs/CONVERSATIONS.md).
 
 ### 3. CLI (optional)
 
@@ -190,9 +193,10 @@ Skills are auto-discovered from `.cursor/skills/` when working in this project.
 
 ```
 crates/
-  core/     Agent loop, prompt registry, provider abstraction, skills
-  memory/   Hybrid persistence (Postgres + pgvector), extraction, retrieval
-  knowledge/ External Knowledge Source adapters (YRT, future companions)
+  core/           Agent loop, prompt registry, provider abstraction, skills
+  conversations/  Local SQLite chat history (Phase 0+)
+  memory/         Hybrid persistence (Postgres + pgvector), extraction, retrieval
+  knowledge/      External Knowledge Source adapters (YRT, future companions)
   tools/    Filesystem and shell tool helpers
   cli/      Terminal interface
   app/      Tauri desktop shell
@@ -200,8 +204,18 @@ prompts/    Vendored Anthropic system prompts (manifest.toml)
 skills/     Bundled agent skills (manifest.toml)
 docker/     Self-contained memory database (docker compose)
 scripts/    setup-memory.sh first-time initializer
-docs/       Architecture docs (MEMORY.md)
+docs/       Architecture docs (see below)
 ```
+
+### Documentation
+
+| Doc | Topic |
+|-----|-------|
+| [docs/ROADMAP.md](docs/ROADMAP.md) | **Master plan** — Phases 0–6 (implementation order, schemas, acceptance criteria) |
+| [docs/MCP.md](docs/MCP.md) | MCP client + **permission system** spec (Cursor / Claude Desktop research) |
+| [docs/CONVERSATIONS.md](docs/CONVERSATIONS.md) | Local chat persistence (Phase 0+) |
+| [docs/MEMORY.md](docs/MEMORY.md) | Hybrid long-term memory |
+| [docs/KNOWLEDGE.md](docs/KNOWLEDGE.md) | External knowledge sources (YRT, etc.) |
 
 ### Provider abstraction
 

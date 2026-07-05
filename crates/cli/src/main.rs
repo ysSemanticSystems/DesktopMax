@@ -290,7 +290,7 @@ async fn handle_turn(
             }
             AgentEvent::TurnComplete { .. } => {}
             AgentEvent::Error(err) => eprintln!("\nError: {err}"),
-        })
+        }, None)
         .await?;
 
     if printed_any {

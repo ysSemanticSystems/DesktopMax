@@ -163,6 +163,7 @@ impl Agent {
         session: &mut Session,
         user_input: &str,
         mut on_event: impl FnMut(AgentEvent),
+        cancel: Option<&std::sync::atomic::AtomicBool>,
     ) -> crate::Result<()> {
         if let Some(skill) = self.skills.resolve_slash(user_input) {
             let expanded = self.skills.expand_skill_prompt(&skill.id, user_input)?;
@@ -190,6 +191,21 @@ impl Agent {
             let mut tool_input = String::new();
 
             while let Some(chunk) = stream.next().await {
+                if cancel
+                    .map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
+                    .unwrap_or(false)
+                {
+                    if !text.is_empty() {
+                        final_message
+                            .content
+                            .insert(0, ContentBlock::Text { text: text.clone() });
+                    }
+                    on_event(AgentEvent::TurnComplete {
+                        message: final_message.clone(),
+                    });
+                    session.push_assistant(final_message);
+                    return Ok(());
+                }
                 match chunk {
                     StreamChunk::TextDelta(delta) => {
                         text.push_str(&delta);

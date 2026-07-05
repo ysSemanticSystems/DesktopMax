@@ -47,6 +47,19 @@ consolidate_after_extract = true
 duplicate_similarity_threshold = 0.55
 require_approval = true
 
+[prompts]
+# Versioned prompt library at ~/.config/desktopmax/prompts.db
+enabled = true
+database_path = ""
+auto_import_vendored = true
+
+[conversations]
+# Local SQLite chat history at ~/.config/desktopmax/conversations.db
+enabled = true
+database_path = ""
+# Encrypt message content at rest (ML-KEM-768 + XChaCha20-Poly1305; disables FTS)
+encrypt_content = false
+
 [knowledge]
 # External companion services (retrieval only — LM Studio handles all generation)
 enabled = false

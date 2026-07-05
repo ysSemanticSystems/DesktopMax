@@ -4,6 +4,8 @@ members = [
     "crates/core",
     "crates/memory",
     "crates/knowledge",
+    "crates/conversations",
+    "crates/prompts_store",
     "crates/tools",
     "crates/cli",
     "crates/app",

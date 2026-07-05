@@ -24,6 +24,10 @@ pub struct AppConfig {
     pub memory: MemorySection,
     #[serde(default)]
     pub knowledge: KnowledgeSection,
+    #[serde(default)]
+    pub conversations: ConversationsSection,
+    #[serde(default)]
+    pub prompts: PromptsSection,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,6 +112,29 @@ pub struct MemorySection {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConversationsSection {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Empty → ~/.config/desktopmax/conversations.db
+    #[serde(default)]
+    pub database_path: String,
+    /// Encrypt message content at rest (disables FTS; use semantic search).
+    #[serde(default)]
+    pub encrypt_content: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PromptsSection {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Empty → ~/.config/desktopmax/prompts.db
+    #[serde(default)]
+    pub database_path: String,
+    #[serde(default = "default_true")]
+    pub auto_import_vendored: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KnowledgeSection {
     #[serde(default)]
     pub enabled: bool,
@@ -181,6 +208,8 @@ impl Default for AppConfig {
             skills: SkillsSection::default(),
             memory: MemorySection::default(),
             knowledge: KnowledgeSection::default(),
+            conversations: ConversationsSection::default(),
+            prompts: PromptsSection::default(),
         }
     }
 }
@@ -232,6 +261,26 @@ impl Default for SkillsSection {
         Self {
             enabled: true,
             auto_load_project_skills: true,
+        }
+    }
+}
+
+impl Default for ConversationsSection {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            database_path: String::new(),
+            encrypt_content: false,
+        }
+    }
+}
+
+impl Default for PromptsSection {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            database_path: String::new(),
+            auto_import_vendored: true,
         }
     }
 }
@@ -411,6 +460,28 @@ impl AppConfig {
                         source.default_scope_id = Some(project.clone());
                     }
                 }
+            }
+        }
+        if let Ok(enabled) = std::env::var("DESKTOPMAX_CONVERSATIONS_ENABLED") {
+            self.conversations.enabled =
+                matches!(enabled.to_lowercase().as_str(), "1" | "true" | "yes");
+        }
+        if let Ok(path) = std::env::var("DESKTOPMAX_CONVERSATIONS_DB") {
+            if !path.is_empty() {
+                self.conversations.database_path = path;
+            }
+        }
+        if let Ok(enc) = std::env::var("DESKTOPMAX_CONVERSATIONS_ENCRYPT") {
+            self.conversations.encrypt_content =
+                matches!(enc.to_lowercase().as_str(), "1" | "true" | "yes");
+        }
+        if let Ok(enabled) = std::env::var("DESKTOPMAX_PROMPTS_ENABLED") {
+            self.prompts.enabled =
+                matches!(enabled.to_lowercase().as_str(), "1" | "true" | "yes");
+        }
+        if let Ok(path) = std::env::var("DESKTOPMAX_PROMPTS_DB") {
+            if !path.is_empty() {
+                self.prompts.database_path = path;
             }
         }
     }

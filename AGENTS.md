@@ -7,14 +7,16 @@ This file defines how Cursor agents and subagents should work in this repository
 DesktopMax is a Rust workspace recreating Claude Desktop with vendored Anthropic prompts, hybrid long-term memory (Postgres + pgvector on **port 15433**), and pluggable LLM providers (Anthropic API, LM Studio).
 
 ```
-crates/core      Agent engine, providers, prompts
-crates/knowledge    External Knowledge Sources (EKS) adapters
-crates/memory    Persistence, extraction, consolidation, resolution questions
-crates/cli       desktopmax CLI
-crates/app       Tauri desktop UI
-docker/          Self-contained memory database
-prompts/         Vendored system prompts
-skills/          Bundled agent skills (taste-skill, Claude Code skills)
+crates/core           Agent engine, providers, prompts
+crates/conversations  Local SQLite chat history, FTS, event bus
+crates/prompts_store  Versioned prompt library, vendored import
+crates/knowledge      External Knowledge Sources (EKS) adapters
+crates/memory         Long-term memory, extraction, consolidation
+crates/cli            desktopmax CLI
+crates/app            Tauri desktop UI
+docker/               Self-contained memory database
+prompts/              Vendored system prompts
+skills/               Bundled agent skills
 ```
 
 ## When to use subagents
@@ -45,6 +47,26 @@ Do not spawn subagents for single-file edits when you already know the path.
 4. Read `docs/KNOWLEDGE.md` before adding new `KnowledgeSource` adapters.
 5. `desktopmax-core` must not depend on `desktopmax-knowledge` — wire in CLI/app like memory.
 
+## Conversation persistence rules
+
+1. Chat history lives in **SQLite** at `~/.config/desktopmax/conversations.db` (not the memory Postgres DB).
+2. **`desktopmax-core` must not depend on `desktopmax-conversations`** — wire in CLI/app at the composition root.
+3. Memory Postgres `conversations` table is for extraction only; SQLite `conversation` is the user-facing history.
+4. Read `docs/CONVERSATIONS.md` before changing schema, FTS, or branching.
+5. User-facing DB errors should mention the DB path and `DESKTOPMAX_CONVERSATIONS_DB`.
+
+## MCP rules (Phase 5)
+
+1. Read `docs/MCP.md` before implementing MCP client, permissions, or server manager UI.
+2. Permission precedence: **deny > ask > allow**; persistent "Always allow" must survive restarts.
+3. Config hash change invalidates approval grants (MCPoison mitigation).
+4. `desktopmax-core` must not depend on `desktopmax-mcp` — wire at composition root.
+5. LM Studio path uses `McpKnowledgeSource` (prompt injection); Anthropic path uses agent tool loop.
+
+## Roadmap
+
+Full phase plan (0–6): **`docs/ROADMAP.md`**. Each phase ships independently; do not start Phase N+1 until Phase N acceptance criteria pass.
+
 ## Common commands
 
 ```bash
@@ -53,7 +75,8 @@ cargo run -p desktopmax-cli -- memory status
 cargo run -p desktopmax-cli -- memory consolidate
 cargo run -p desktopmax-cli -- memory resolutions
 cargo run -p desktopmax-cli -- memory resolve <uuid> merge_newer
-cargo build -p desktopmax-core -p desktopmax-memory -p desktopmax-knowledge -p desktopmax-cli
+cargo build -p desktopmax-core -p desktopmax-memory -p desktopmax-knowledge -p desktopmax-conversations -p desktopmax-cli
+cargo test -p desktopmax-conversations
 cargo run -p desktopmax-cli -- knowledge status
 ```
 
