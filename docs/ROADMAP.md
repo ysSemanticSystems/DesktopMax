@@ -133,6 +133,7 @@ Tree semantics: linear chat = chain of `parent_id` + `active_child_id`. Branchin
 | Export MD / JSON / ChatML | 1 | Shipped |
 | Streaming stop + continue | 1 | Shipped |
 | ML-KEM-768 + XChaCha20 encryption | 1 | Shipped |
+| Encryption threat-model docs + enc:v2 AAD | 1 | Shipped |
 | Semantic search (stub embedder) | 1 | Shipped — real embeddings in Phase 4 |
 | In-chat regenerate/fork UI | 1 | Shipped |
 | Postgres conversations backend | 0 | Deferred |
@@ -222,16 +223,16 @@ Tauri: `stop_generation`, extend `send_message` to accept `Channel` cancellation
 
 ### Encryption at rest
 
-**Hybrid post-quantum (shipped):** ML-KEM-768 (FIPS 203) + XChaCha20-Poly1305.
+**Shipped:** XChaCha20-Poly1305 AEAD + OS keychain custody of key material. ML-KEM-768 key-wrapping is retained but security-equivalent to direct symmetric-key keychain storage in this single-device threat model (see [CONVERSATIONS.md](CONVERSATIONS.md)).
 
 | Layer | Algorithm | Purpose |
 |-------|-----------|---------|
-| Key wrap | ML-KEM-768 | PQ-safe KEM; `kem_ciphertext` + public key in `crypto_meta` table |
+| Key wrap | ML-KEM-768 | Derives content key via HKDF; seed in OS keychain |
 | Secret storage | OS keychain | 64-byte ML-KEM seed (`desktopmax` / `conversations-ml-kem768-seed`) |
-| Bulk AEAD | XChaCha20-Poly1305 | Per-message JSON encryption (`enc:v1:` prefix + base64 envelope) |
+| Bulk AEAD | XChaCha20-Poly1305 | Per-message JSON encryption (`enc:v2:` + random nonce + AAD = message id) |
 | KDF | HKDF-SHA256 | Derive 256-bit content key from ML-KEM shared secret |
 
-When `encrypt_content = true`: FTS is disabled; use semantic search. Existing plaintext messages are re-encrypted on first connect.
+When `encrypt_content = true`: FTS is disabled; use semantic search. Plaintext and legacy `enc:v1:` messages are re-encrypted to `enc:v2:` on connect or read.
 
 ```toml
 [conversations]

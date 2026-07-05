@@ -77,17 +77,20 @@ Subscribers can attach via `ConversationRuntime::events()` (Phase 1 UI hooks).
 
 When `encrypt_content = true`, FTS is disabled; use semantic search only.
 
-### Encryption (ML-KEM-768 + XChaCha20-Poly1305)
+### Encryption at rest (XChaCha20-Poly1305 + OS keychain)
 
-Hybrid post-quantum encryption at rest:
+**Threat model:** protects the SQLite file against exfiltration when the attacker does **not** have access to the user's OS keychain (or an unlocked user session). It does **not** protect against an attacker who already has keychain access on the same device — the ML-KEM seed and decapsulated content key never leave this machine, so post-quantum adversary models for wire attacks do not apply here.
 
-1. **ML-KEM-768** (FIPS 203) keypair on first encrypted connect
-2. ML-KEM seed in OS keychain: service `desktopmax`, user `conversations-ml-kem768-seed`
-3. KEM ciphertext + public key in SQLite `crypto_meta` (migration `003_crypto_meta.sql`)
-4. Content key via HKDF-SHA256 from ML-KEM shared secret
-5. Message JSON encrypted with XChaCha20-Poly1305 (`enc:v1:` prefix in DB)
+**Load-bearing protections:**
 
-Existing plaintext messages are re-encrypted automatically when encryption is enabled. FTS rows for those messages are removed.
+1. **XChaCha20-Poly1305** AEAD for message JSON (`enc:v2:` prefix): unique random 24-byte nonce per message; **AAD binds ciphertext to `message.id`** so swapping rows fails authentication.
+2. **OS keychain custody** of key material: service `desktopmax`, user `conversations-ml-kem768-seed`.
+
+**ML-KEM-768 layer (retained, not removed):** on first encrypted connect a ML-KEM-768 keypair is generated; the 64-byte seed lives in the keychain; KEM ciphertext + public key persist in SQLite `crypto_meta` (migration `003_crypto_meta.sql`); HKDF-SHA256 derives the 256-bit content key from the decapsulated shared secret. In this single-device scheme that is **functionally equivalent** to storing a 32-byte symmetric key in the keychain directly — harmless key-wrapping, not a cross-device PQ boundary.
+
+Legacy `enc:v1:` rows (no AAD) are transparently re-encrypted to `enc:v2:` on read or at connect.
+
+When `encrypt_content = true`, **FTS is disabled**; use semantic search only. Existing plaintext messages are re-encrypted automatically when encryption is enabled; FTS rows for those messages are removed.
 
 ```toml
 [conversations]

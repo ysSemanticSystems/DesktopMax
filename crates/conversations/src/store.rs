@@ -239,7 +239,7 @@ impl ConversationStore {
         let now = Utc::now();
         let content_json = serde_json::to_string(&input.content)
             .map_err(|e| ConversationsError::Other(e.into()))?;
-        let stored_content = self.encode_content(&content_json)?;
+        let stored_content = self.encode_content(id, &content_json)?;
 
         let parent_id = match input.parent_id {
             Some(pid) => Some(pid),
@@ -339,7 +339,7 @@ impl ConversationStore {
         }
 
         let mut path = Vec::new();
-        let mut current = self.row_to_message(&roots[0])?;
+        let mut current = self.row_to_message(&roots[0]).await?;
 
         loop {
             path.push(current.clone());
@@ -525,7 +525,11 @@ impl ConversationStore {
         }
         .map_err(|e| self.db_err(e))?;
 
-        rows.iter().map(|row| self.row_to_message(row)).collect()
+        let mut siblings = Vec::with_capacity(rows.len());
+        for row in &rows {
+            siblings.push(self.row_to_message(row).await?);
+        }
+        Ok(siblings)
     }
 
     /// Record a DPO preference pair when the user selects one assistant sibling over others.
@@ -707,7 +711,7 @@ impl ConversationStore {
             let score = cosine_similarity(query_embedding, &stored);
             let role = parse_role(row.get::<String, _>("role").as_str())?;
             let content_str: String = row.get("content");
-            let content = self.decode_content(&content_str)?;
+            let content = self.decode_content(message_id, &content_str).await?;
             let snippet: String = content
                 .iter()
                 .filter_map(|block| match block {
@@ -769,16 +773,17 @@ impl ConversationStore {
         .map_err(|e| self.db_err(e))?
         .ok_or(ConversationsError::MessageNotFound(id))?;
 
-        self.row_to_message(&row)
+        self.row_to_message(&row).await
     }
 
-    fn row_to_message(&self, row: &sqlx::sqlite::SqliteRow) -> Result<MessageRecord> {
+    async fn row_to_message(&self, row: &sqlx::sqlite::SqliteRow) -> Result<MessageRecord> {
+        let id = Uuid::parse_str(row.get::<String, _>("id").as_str())
+            .map_err(|e| ConversationsError::Other(e.into()))?;
         let content_str: String = row.get("content");
-        let content = self.decode_content(&content_str)?;
+        let content = self.decode_content(id, &content_str).await?;
 
         Ok(MessageRecord {
-            id: Uuid::parse_str(row.get::<String, _>("id").as_str())
-                .map_err(|e| ConversationsError::Other(e.into()))?,
+            id,
             conversation_id: Uuid::parse_str(row.get::<String, _>("conversation_id").as_str())
                 .map_err(|e| ConversationsError::Other(e.into()))?,
             parent_id: opt_uuid(row.get("parent_id"))?,
@@ -794,14 +799,18 @@ impl ConversationStore {
         })
     }
 
-    fn encode_content(&self, plaintext_json: &str) -> Result<String> {
+    fn encode_content(&self, message_id: Uuid, plaintext_json: &str) -> Result<String> {
         match &self.crypto {
-            Some(ctx) => ctx.encrypt_content(plaintext_json),
+            Some(ctx) => ctx.encrypt_content(message_id, plaintext_json),
             None => Ok(plaintext_json.to_string()),
         }
     }
 
-    fn decode_content(&self, stored: &str) -> Result<Vec<desktopmax_core::messages::ContentBlock>> {
+    async fn decode_content(
+        &self,
+        message_id: Uuid,
+        stored: &str,
+    ) -> Result<Vec<desktopmax_core::messages::ContentBlock>> {
         let json = if CryptoContext::is_encrypted_stored(stored) {
             let ctx = self.crypto.as_ref().ok_or_else(|| {
                 ConversationsError::Crypto(
@@ -809,11 +818,18 @@ impl ConversationStore {
                         .into(),
                 )
             })?;
-            ctx.decrypt_content(stored)?
-        } else {
-            if self.crypto.is_some() {
-                // Plaintext legacy row while encryption is enabled — return as-is
+            let json = ctx.decrypt_content(message_id, stored)?;
+            if CryptoContext::is_v1_stored(stored) {
+                let upgraded = ctx.encrypt_content(message_id, &json)?;
+                sqlx::query("UPDATE message SET content = ?1 WHERE id = ?2")
+                    .bind(&upgraded)
+                    .bind(message_id.to_string())
+                    .execute(&self.pool)
+                    .await
+                    .map_err(|e| self.db_err(e))?;
             }
+            json
+        } else {
             stored.to_string()
         };
         serde_json::from_str(&json).map_err(|e| ConversationsError::Other(e.into()))
@@ -852,7 +868,33 @@ impl ConversationStore {
         };
 
         self.reencrypt_plaintext_messages(&ctx).await?;
+        self.reencrypt_v1_messages(&ctx).await?;
         Ok(ctx)
+    }
+
+    async fn reencrypt_v1_messages(&self, ctx: &CryptoContext) -> Result<()> {
+        let rows = sqlx::query("SELECT id, content FROM message")
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| self.db_err(e))?;
+
+        for row in rows {
+            let id_str: String = row.get("id");
+            let content: String = row.get("content");
+            if !CryptoContext::is_v1_stored(&content) {
+                continue;
+            }
+            let id = Uuid::parse_str(&id_str).map_err(|e| ConversationsError::Other(e.into()))?;
+            let plain = ctx.decrypt_content(id, &content)?;
+            let upgraded = ctx.encrypt_content(id, &plain)?;
+            sqlx::query("UPDATE message SET content = ?1 WHERE id = ?2")
+                .bind(&upgraded)
+                .bind(&id_str)
+                .execute(&self.pool)
+                .await
+                .map_err(|e| self.db_err(e))?;
+        }
+        Ok(())
     }
 
     async fn reencrypt_plaintext_messages(&self, ctx: &CryptoContext) -> Result<()> {
@@ -862,21 +904,22 @@ impl ConversationStore {
             .map_err(|e| self.db_err(e))?;
 
         for row in rows {
-            let id: String = row.get("id");
+            let id_str: String = row.get("id");
             let content: String = row.get("content");
             if CryptoContext::is_encrypted_stored(&content) {
                 continue;
             }
-            let encrypted = ctx.encrypt_content(&content)?;
+            let id = Uuid::parse_str(&id_str).map_err(|e| ConversationsError::Other(e.into()))?;
+            let encrypted = ctx.encrypt_content(id, &content)?;
             sqlx::query("UPDATE message SET content = ?1 WHERE id = ?2")
                 .bind(&encrypted)
-                .bind(&id)
+                .bind(&id_str)
                 .execute(&self.pool)
                 .await
                 .map_err(|e| self.db_err(e))?;
             // Plaintext was in FTS — remove since we cannot search encrypted content
             sqlx::query("DELETE FROM message_fts WHERE message_id = ?1")
-                .bind(&id)
+                .bind(&id_str)
                 .execute(&self.pool)
                 .await
                 .map_err(|e| self.db_err(e))?;
@@ -1251,7 +1294,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert!(raw.starts_with("enc:v1:"));
+        assert!(raw.starts_with("enc:v2:"));
         assert!(!raw.contains("classified"));
 
         let store2 = ConversationStore::connect(&settings).await.unwrap();
