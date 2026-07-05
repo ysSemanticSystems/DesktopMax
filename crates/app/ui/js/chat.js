@@ -23,14 +23,203 @@ function hideWelcome() {
   if (w) w.remove();
 }
 
-export function appendMessage(role, text, extraClass = "") {
+export function appendMessage(role, text, extraClass = "", messageId = null) {
   hideWelcome();
   const el = document.createElement("div");
   el.className = `msg ${role} ${extraClass}`.trim();
-  el.textContent = text;
+  if (messageId) el.dataset.messageId = messageId;
+  const body = document.createElement("div");
+  body.className = "msg-body";
+  body.textContent = text;
+  el.appendChild(body);
+  if (messageId && (role === "assistant" || role === "user")) {
+    attachMessageControls(el, messageId, role);
+  }
   $("#messages").appendChild(el);
   el.scrollIntoView({ behavior: "smooth", block: "end" });
   return el;
+}
+
+async function attachMessageControls(el, messageId, role) {
+  const bar = document.createElement("div");
+  bar.className = "msg-controls";
+  if (role === "assistant") {
+    const regen = document.createElement("button");
+    regen.type = "button";
+    regen.className = "msg-control-btn";
+    regen.textContent = "Regenerate ▾";
+    regen.title = "Create a new assistant variant";
+    regen.addEventListener("click", (e) => showRegenerateMenu(messageId, e.currentTarget));
+    bar.appendChild(regen);
+  }
+  if (role === "user") {
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "msg-control-btn";
+    edit.textContent = "Edit";
+    edit.addEventListener("click", () => editUserTurn(el, messageId));
+    bar.appendChild(edit);
+  }
+  const branch = document.createElement("span");
+  branch.className = "msg-branch-nav hidden";
+  bar.appendChild(branch);
+  el.appendChild(bar);
+  await refreshMessageBranchNav(messageId, branch);
+}
+
+async function refreshMessageBranchNav(messageId, branchEl) {
+  try {
+    const data = await invoke("conversation_message_siblings", { message_id: messageId });
+    if (!data || data.total < 2) {
+      branchEl.classList.add("hidden");
+      return;
+    }
+    branchEl.classList.remove("hidden");
+    branchEl.innerHTML = "";
+    const prev = document.createElement("button");
+    prev.type = "button";
+    prev.textContent = "‹";
+    prev.disabled = data.active_index <= 0;
+    const label = document.createElement("span");
+    label.textContent = `${data.active_index + 1}/${data.total}`;
+    const next = document.createElement("button");
+    next.type = "button";
+    next.textContent = "›";
+    next.disabled = data.active_index >= data.total - 1;
+    prev.addEventListener("click", async () => {
+      const sib = data.siblings[data.active_index - 1];
+      if (sib) await switchToSibling(sib.message_id);
+    });
+    next.addEventListener("click", async () => {
+      const sib = data.siblings[data.active_index + 1];
+      if (sib) await switchToSibling(sib.message_id);
+    });
+    branchEl.append(prev, label, next);
+  } catch {
+    branchEl.classList.add("hidden");
+  }
+}
+
+async function switchToSibling(messageId) {
+  const { loadConversation, renderConversationMessages } = await import("./history.js");
+  const data = await invoke("conversation_set_active_branch", { message_id: messageId });
+  renderConversationMessages(data.messages);
+  const { refreshBranchBar } = await import("./history.js");
+  refreshBranchBar();
+  const { refreshContextBudget } = await import("./context-budget.js");
+  refreshContextBudget();
+}
+
+async function triggerRegenerateSend() {
+  const input = $("#chat-input");
+  input.value = "Please regenerate your previous response.";
+  await sendMessage();
+}
+
+async function runRegenerateFork(messageId, opts = {}) {
+  const data = await invoke("conversation_regenerate", {
+    payload: {
+      message_id: messageId,
+      model: opts.model ?? null,
+      provider: opts.provider ?? null,
+    },
+  });
+  const { renderConversationMessages } = await import("./history.js");
+  renderConversationMessages(data.messages);
+  return data;
+}
+
+function showRegenerateMenu(messageId, anchor) {
+  document.querySelectorAll(".regenerate-menu").forEach((m) => m.remove());
+  const menu = document.createElement("div");
+  menu.className = "regenerate-menu";
+  const items = [
+    { label: "Same model & prompt", action: () => regenerateMessage(messageId) },
+    {
+      label: "Different model…",
+      action: () => regenerateWithModel(messageId),
+    },
+    {
+      label: "Different prompt (⌘K)…",
+      action: () => regenerateWithPrompt(messageId),
+    },
+  ];
+  for (const item of items) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = item.label;
+    btn.addEventListener("click", () => {
+      menu.remove();
+      item.action();
+    });
+    menu.appendChild(btn);
+  }
+  anchor.after(menu);
+  const dismiss = (e) => {
+    if (!menu.contains(e.target) && e.target !== anchor) {
+      menu.remove();
+      document.removeEventListener("click", dismiss);
+    }
+  };
+  setTimeout(() => document.addEventListener("click", dismiss), 0);
+}
+
+async function regenerateWithModel(messageId) {
+  try {
+    const model = prompt("Model ID (empty = keep current):", "")?.trim();
+    const provider = prompt("Provider: anthropic or lmstudio (empty = keep current):", "")?.trim();
+    await runRegenerateFork(messageId, {
+      model: model || null,
+      provider: provider || null,
+    });
+    await triggerRegenerateSend();
+  } catch (e) {
+    const { toast } = await import("./utils.js");
+    toast(String(e), true);
+  }
+}
+
+async function regenerateWithPrompt(messageId) {
+  try {
+    await runRegenerateFork(messageId);
+    const { openPromptSwitcherWithCallback } = await import("./prompts.js");
+    openPromptSwitcherWithCallback(async () => {
+      await triggerRegenerateSend();
+    });
+  } catch (e) {
+    const { toast } = await import("./utils.js");
+    toast(String(e), true);
+  }
+}
+
+async function regenerateMessage(messageId) {
+  try {
+    await runRegenerateFork(messageId);
+    await triggerRegenerateSend();
+  } catch (e) {
+    const { toast } = await import("./utils.js");
+    toast(String(e), true);
+  }
+}
+
+async function editUserTurn(el, messageId) {
+  const body = el.querySelector(".msg-body");
+  const current = body?.textContent || "";
+  const updated = prompt("Edit message:", current);
+  if (updated == null || updated.trim() === current.trim()) return;
+  try {
+    const data = await invoke("conversation_edit_turn", {
+      payload: { message_id: messageId, new_content: updated.trim() },
+    });
+    const { renderConversationMessages } = await import("./history.js");
+    renderConversationMessages(data.messages);
+    const input = $("#chat-input");
+    input.value = "Please respond to my edited message.";
+    await sendMessage();
+  } catch (e) {
+    const { toast } = await import("./utils.js");
+    toast(String(e), true);
+  }
 }
 
 async function sendMessage() {
@@ -62,6 +251,20 @@ async function sendMessage() {
   }
 }
 
+function msgBody(el) {
+  return el?.querySelector(".msg-body") ?? el;
+}
+
+function setMsgText(el, text) {
+  const body = msgBody(el);
+  if (body) body.textContent = text;
+}
+
+function appendMsgText(el, text) {
+  const body = msgBody(el);
+  if (body) body.textContent += text;
+}
+
 function handleChatEvent(payload) {
   const { kind, content, tool_name, is_error, citations } = payload ?? {};
   if (!kind) return;
@@ -74,17 +277,17 @@ function handleChatEvent(payload) {
       setCurrentAssistantEl(currentAssistantEl);
     }
     if (currentAssistantEl.dataset.streaming === "1") {
-      currentAssistantEl.textContent = "";
+      setMsgText(currentAssistantEl, "");
       delete currentAssistantEl.dataset.streaming;
     }
-    currentAssistantEl.textContent += content;
+    appendMsgText(currentAssistantEl, content);
     currentAssistantEl.scrollIntoView({ behavior: "smooth", block: "end" });
   } else if (kind === "turn_complete" && content) {
     if (!currentAssistantEl) {
       currentAssistantEl = appendMessage("assistant", content);
       setCurrentAssistantEl(currentAssistantEl);
     } else {
-      currentAssistantEl.textContent = content;
+      setMsgText(currentAssistantEl, content);
     }
     delete currentAssistantEl?.dataset.streaming;
   } else if (kind === "tool_use") {
@@ -109,7 +312,7 @@ function handleChatEvent(payload) {
     setStreaming(false);
     currentAssistantEl = getCurrentAssistantEl();
     if (content && currentAssistantEl) {
-      currentAssistantEl.textContent = content;
+      setMsgText(currentAssistantEl, content);
       delete currentAssistantEl.dataset.streaming;
     } else if (currentAssistantEl?.dataset.streaming === "1") {
       currentAssistantEl.remove();

@@ -1,4 +1,5 @@
 use crate::state::AppState;
+use desktopmax_conversations::events::ConversationEvent;
 use desktopmax_conversations::{ExportFormat, ForkMessageInput, UpdateConversationMetaInput};
 use desktopmax_core::messages::Role;
 use desktopmax_core::{estimate_tokens, ContextBudget, ContextBudgetSegment};
@@ -319,6 +320,29 @@ pub async fn conversation_set_active_branch(
         .set_active_branch(msg_uuid)
         .await
         .map_err(|e| e.to_string())?;
+
+    if let Some((conv_id, parent_id, chosen, rejected)) = conv_rt
+        .store()
+        .preference_on_branch_switch(msg_uuid)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        conv_rt
+            .store()
+            .record_preference_candidate(conv_id, parent_id, chosen, &rejected)
+            .await
+            .map_err(|e| e.to_string())?;
+        conv_rt
+            .events()
+            .emit(ConversationEvent::PreferenceCandidateRecorded {
+                conversation_id: conv_id,
+                parent_id,
+                chosen_message_id: chosen,
+                rejected_message_ids: rejected,
+                timestamp: desktopmax_conversations::chrono::Utc::now(),
+            });
+    }
+
     let loaded = conv_rt
         .store()
         .get_with_active_path(msg.conversation_id)
@@ -668,4 +692,187 @@ pub async fn get_context_budget(
     });
 
     Ok(ContextBudget::from_segments(segments, model_limit))
+}
+
+#[tauri::command]
+pub async fn conversation_message_siblings(
+    message_id: String,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<serde_json::Value, String> {
+    let mut state = state.lock().await;
+    let conv_rt = state
+        .conversations()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("Conversations persistence is disabled.")?;
+    let uuid = uuid::Uuid::parse_str(&message_id).map_err(|e| e.to_string())?;
+    let siblings = conv_rt
+        .store()
+        .list_siblings(uuid)
+        .await
+        .map_err(|e| e.to_string())?;
+    let active_idx = siblings.iter().position(|s| s.id == uuid).unwrap_or(0);
+    Ok(serde_json::json!({
+        "active_index": active_idx,
+        "total": siblings.len(),
+        "siblings": siblings.iter().enumerate().map(|(i, s)| serde_json::json!({
+            "index": i,
+            "message_id": s.id,
+            "role": match s.role {
+                Role::User => "user",
+                Role::Assistant => "assistant",
+                Role::System => "system",
+            },
+            "preview": s.searchable_text().chars().take(120).collect::<String>(),
+            "is_active": i == active_idx,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct RegenerateRequest {
+    pub message_id: String,
+    pub model: Option<String>,
+    pub provider: Option<String>,
+}
+
+/// Fork a new assistant sibling for regeneration and switch the active branch to it.
+#[tauri::command]
+pub async fn conversation_regenerate(
+    payload: RegenerateRequest,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<serde_json::Value, String> {
+    let mut state = state.lock().await;
+    let conv_rt = state
+        .conversations()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("Conversations persistence is disabled.")?;
+    let source_id = uuid::Uuid::parse_str(&payload.message_id).map_err(|e| e.to_string())?;
+    let source = conv_rt
+        .store()
+        .get_message(source_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    if source.role != Role::Assistant {
+        return Err("Regenerate applies to assistant messages only.".into());
+    }
+    let record = conv_rt
+        .store()
+        .fork_message(&ForkMessageInput {
+            source_message_id: source_id,
+            role: Role::Assistant,
+            content: vec![desktopmax_core::messages::ContentBlock::Text {
+                text: String::new(),
+            }],
+            model: payload.model,
+            provider: payload.provider,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    conv_rt
+        .store()
+        .set_active_branch(record.id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let loaded = conv_rt
+        .store()
+        .get_with_active_path(source.conversation_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    if state.active_conversation_id == Some(source.conversation_id) {
+        desktopmax_conversations::ConversationRuntime::load_session_messages(
+            &mut state.session,
+            &loaded.messages,
+        );
+        state
+            .resolve_custom_system_prompt()
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(serde_json::json!({
+        "new_message_id": record.id,
+        "conversation_id": source.conversation_id,
+        "messages": loaded.messages.iter().map(message_json).collect::<Vec<_>>(),
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct EditTurnRequest {
+    pub message_id: String,
+    pub new_content: String,
+}
+
+/// Edit a past user turn by forking a sibling with new content and switching branch.
+#[tauri::command]
+pub async fn conversation_edit_turn(
+    payload: EditTurnRequest,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<serde_json::Value, String> {
+    let mut state = state.lock().await;
+    let conv_rt = state
+        .conversations()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("Conversations persistence is disabled.")?;
+    let source_id = uuid::Uuid::parse_str(&payload.message_id).map_err(|e| e.to_string())?;
+    let source = conv_rt
+        .store()
+        .get_message(source_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    if source.role != Role::User {
+        return Err("Edit turn applies to user messages only.".into());
+    }
+    let record = conv_rt
+        .store()
+        .fork_message(&ForkMessageInput {
+            source_message_id: source_id,
+            role: Role::User,
+            content: vec![desktopmax_core::messages::ContentBlock::Text {
+                text: payload.new_content,
+            }],
+            model: None,
+            provider: None,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    conv_rt
+        .store()
+        .set_active_branch(record.id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let loaded = conv_rt
+        .store()
+        .get_with_active_path(source.conversation_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    if state.active_conversation_id == Some(source.conversation_id) {
+        desktopmax_conversations::ConversationRuntime::load_session_messages(
+            &mut state.session,
+            &loaded.messages,
+        );
+        state
+            .resolve_custom_system_prompt()
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(serde_json::json!({
+        "new_message_id": record.id,
+        "conversation_id": source.conversation_id,
+        "messages": loaded.messages.iter().map(message_json).collect::<Vec<_>>(),
+    }))
+}
+
+fn message_json(m: &desktopmax_conversations::MessageRecord) -> serde_json::Value {
+    serde_json::json!({
+        "id": m.id,
+        "role": match m.role {
+            Role::User => "user",
+            Role::Assistant => "assistant",
+            Role::System => "system",
+        },
+        "content": m.searchable_text(),
+        "created_at": m.created_at.to_rfc3339(),
+    })
 }

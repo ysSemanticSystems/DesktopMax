@@ -9,11 +9,12 @@ pub mod settings;
 
 pub use chat::{send_message, stop_generation};
 pub use conversations::{
-    conversation_add_tag, conversation_append_message, conversation_branches,
-    conversation_create, conversation_export, conversation_fork, conversation_get,
-    conversation_list, conversation_remove_tag, conversation_search,
-    conversation_semantic_search, conversation_set_active_branch, conversation_set_system_prompt,
-    conversation_switch, conversation_update_meta, get_context_budget,
+    conversation_add_tag, conversation_append_message, conversation_branches, conversation_create,
+    conversation_edit_turn, conversation_export, conversation_fork, conversation_get,
+    conversation_list, conversation_message_siblings, conversation_regenerate,
+    conversation_remove_tag, conversation_search, conversation_semantic_search,
+    conversation_set_active_branch, conversation_set_system_prompt, conversation_switch,
+    conversation_update_meta, get_context_budget,
 };
 pub use knowledge::{
     knowledge_list_scopes, knowledge_list_sources, knowledge_set_scope,

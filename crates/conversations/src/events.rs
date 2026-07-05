@@ -20,6 +20,13 @@ pub enum ConversationEvent {
         conversation_id: Uuid,
         turn_id: Uuid,
     },
+    PreferenceCandidateRecorded {
+        conversation_id: Uuid,
+        parent_id: Uuid,
+        chosen_message_id: Uuid,
+        rejected_message_ids: Vec<Uuid>,
+        timestamp: chrono::DateTime<chrono::Utc>,
+    },
 }
 
 #[derive(Clone)]

@@ -15,6 +15,14 @@ import {
 import { escapeHtml, toast } from "./utils.js";
 import { refreshContextBudget } from "./context-budget.js";
 
+/** When set, picking a prompt from the switcher applies it and runs this callback (regenerate flow). */
+let promptSelectCallback = null;
+
+export function openPromptSwitcherWithCallback(callback) {
+  promptSelectCallback = callback;
+  openPromptSwitcher();
+}
+
 function openPromptSwitcher() {
   $("#prompt-switcher")?.classList.remove("hidden");
   $("#prompt-switcher-backdrop")?.classList.remove("hidden");
@@ -23,6 +31,7 @@ function openPromptSwitcher() {
 }
 
 function closePromptSwitcher() {
+  promptSelectCallback = null;
   $("#prompt-switcher")?.classList.add("hidden");
   $("#prompt-switcher-backdrop")?.classList.add("hidden");
 }
@@ -70,12 +79,46 @@ async function refreshPromptSwitcherList(query = "") {
         <div class="meta">${escapeHtml(slug)}${p.is_vendored ? " · vendored" : ""}${p.tags?.length ? ` · ${p.tags.map((t) => escapeHtml(t)).join(", ")}` : ""}</div>
         ${query ? `<div class="meta">${escapeHtml(snippet)}</div>` : ""}
       `;
-      li.addEventListener("click", () => selectPrompt(p.prompt_id || p.id));
+      li.addEventListener("click", async () => {
+        const id = p.prompt_id || p.id;
+        if (promptSelectCallback) {
+          const cb = promptSelectCallback;
+          promptSelectCallback = null;
+          closePromptSwitcher();
+          try {
+            await applyPromptQuick(id);
+            await cb();
+          } catch (e) {
+            toast(String(e), true);
+          }
+        } else {
+          selectPrompt(id);
+        }
+      });
       list.appendChild(li);
     }
   } catch (e) {
     list.innerHTML = `<li class="prompt-list-item"><div class="meta">${escapeHtml(String(e))}</div></li>`;
   }
+}
+
+async function applyPromptQuick(promptId) {
+  const activeConversationId = getActiveConversationId();
+  if (!activeConversationId) {
+    throw new Error("Start or select a conversation first");
+  }
+  const data = await invoke("prompt_get", { id: promptId });
+  await invoke("conversation_set_system_prompt", {
+    payload: {
+      conversation_id: activeConversationId,
+      version_id: data.version.id,
+      variable_values: null,
+    },
+  });
+  setActivePromptVersionId(data.version.id);
+  setActivePromptTitle(data.prompt.title || data.prompt.slug);
+  updatePromptChip();
+  refreshContextBudget();
 }
 
 async function selectPrompt(promptId) {

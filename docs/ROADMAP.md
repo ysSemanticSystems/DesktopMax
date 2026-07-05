@@ -134,7 +134,7 @@ Tree semantics: linear chat = chain of `parent_id` + `active_child_id`. Branchin
 | Streaming stop + continue | 1 | Shipped |
 | ML-KEM-768 + XChaCha20 encryption | 1 | Shipped |
 | Semantic search (stub embedder) | 1 | Shipped — real embeddings in Phase 4 |
-| In-chat regenerate/fork UI | 1 | Deferred — store + API ready |
+| In-chat regenerate/fork UI | 1 | Shipped |
 | Postgres conversations backend | 0 | Deferred |
 
 ---

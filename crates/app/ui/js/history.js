@@ -182,7 +182,7 @@ export function renderConversationMessages(messages) {
     return;
   }
   for (const m of messages) {
-    appendMessage(m.role, m.content);
+    appendMessage(m.role, m.content, "", m.id);
   }
 }
 

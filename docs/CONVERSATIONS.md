@@ -119,6 +119,9 @@ export DESKTOPMAX_CONVERSATIONS_ENCRYPT=true
 | `conversation_update_meta` | Title, pin, archive |
 | `conversation_set_active_branch` | Switch visible branch |
 | `conversation_fork` | Create sibling message (fork/regenerate) |
+| `conversation_regenerate` | Fork empty assistant sibling; optional model/provider override |
+| `conversation_edit_turn` | Fork user-message sibling with new content |
+| `conversation_message_siblings` | List siblings for per-message branch indicator |
 | `conversation_export` | MD / JSON / ChatML JSONL |
 | `conversation_add_tag` / `conversation_remove_tag` | Tag management |
 | `conversation_semantic_search` | Embedding similarity search |
@@ -129,6 +132,16 @@ export DESKTOPMAX_CONVERSATIONS_ENCRYPT=true
 ## Active path
 
 The visible transcript follows `active_child_id` links from the root message. Forking (Phase 1) creates sibling messages sharing the same `parent_id`; switching branches updates `active_child_id` on ancestors.
+
+### In-chat regenerate, edit, and branch UI
+
+- **Regenerate** (assistant messages): forks an empty assistant sibling via `conversation_regenerate`, then triggers a new generation. Options: same model/prompt, different model/provider, or different system prompt (Cmd/Ctrl-K switcher).
+- **Edit past turn** (user messages): `conversation_edit_turn` forks a sibling user message with updated content and regenerates from that point.
+- **Branch indicator**: messages with multiple siblings show `n/m` with prev/next arrows; `conversation_set_active_branch` switches the active path.
+
+### Preference capture (Phase 3 groundwork)
+
+When the user switches among assistant siblings (`conversation_set_active_branch`), DesktopMax records a **preference candidate** row in `preference_candidate` (migration `004_preference_candidate.sql`) and emits `PreferenceCandidateRecorded` on the `EventBus`. Payload: `{ conversation_id, parent_id, chosen_message_id, rejected_message_ids, timestamp }`. Phase 3's DPO exporter reads this table directly; the exporter is not implemented yet.
 
 ## Migrations
 

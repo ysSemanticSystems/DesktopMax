@@ -97,6 +97,10 @@ impl ConversationStore {
             (include_str!("../migrations/sqlite/001_init.sql"), 1),
             (include_str!("../migrations/sqlite/002_tags.sql"), 2),
             (include_str!("../migrations/sqlite/003_crypto_meta.sql"), 3),
+            (
+                include_str!("../migrations/sqlite/004_preference_candidate.sql"),
+                4,
+            ),
         ];
 
         for (sql, version) in migrations {
@@ -522,6 +526,71 @@ impl ConversationStore {
         .map_err(|e| self.db_err(e))?;
 
         rows.iter().map(|row| self.row_to_message(row)).collect()
+    }
+
+    /// Record a DPO preference pair when the user selects one assistant sibling over others.
+    pub async fn record_preference_candidate(
+        &self,
+        conversation_id: Uuid,
+        parent_id: Uuid,
+        chosen_message_id: Uuid,
+        rejected_message_ids: &[Uuid],
+    ) -> Result<Uuid> {
+        let id = Uuid::new_v4();
+        let rejected_json = serde_json::to_string(rejected_message_ids).map_err(|e| {
+            ConversationsError::Other(anyhow::anyhow!("serialize rejected ids: {e}"))
+        })?;
+        sqlx::query(
+            r#"
+            INSERT INTO preference_candidate (
+                id, conversation_id, parent_id, chosen_message_id,
+                rejected_message_ids, created_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))
+            "#,
+        )
+        .bind(id.to_string())
+        .bind(conversation_id.to_string())
+        .bind(parent_id.to_string())
+        .bind(chosen_message_id.to_string())
+        .bind(rejected_json)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| self.db_err(e))?;
+        Ok(id)
+    }
+
+    /// If `chosen_message_id` is an assistant sibling among alternatives, return preference metadata.
+    pub async fn preference_on_branch_switch(
+        &self,
+        chosen_message_id: Uuid,
+    ) -> Result<Option<(Uuid, Uuid, Uuid, Vec<Uuid>)>> {
+        let msg = self.get_message(chosen_message_id).await?;
+        if msg.role != Role::Assistant {
+            return Ok(None);
+        }
+        let siblings = self.list_siblings(chosen_message_id).await?;
+        if siblings.len() < 2 {
+            return Ok(None);
+        }
+        let rejected: Vec<Uuid> = siblings
+            .iter()
+            .filter(|s| s.id != chosen_message_id)
+            .map(|s| s.id)
+            .collect();
+        if rejected.is_empty() {
+            return Ok(None);
+        }
+        let parent_id = msg.parent_id.ok_or_else(|| {
+            ConversationsError::Other(anyhow::anyhow!(
+                "assistant message {chosen_message_id} has no parent for preference capture"
+            ))
+        })?;
+        Ok(Some((
+            msg.conversation_id,
+            parent_id,
+            chosen_message_id,
+            rejected,
+        )))
     }
 
     pub async fn list_fork_points(&self, conversation_id: Uuid) -> Result<Vec<ForkPoint>> {

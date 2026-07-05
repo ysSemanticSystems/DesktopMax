@@ -19,3 +19,6 @@ pub use types::{
     CreateConversationInput, ExportFormat, ForkMessageInput, ForkPoint, ForkSibling, MessageRecord,
     SearchHit, SemanticSearchHit, UpdateConversationMetaInput,
 };
+
+/// Re-export for composition-root event timestamps.
+pub use chrono;

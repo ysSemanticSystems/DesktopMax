@@ -469,6 +469,92 @@ body {
   word-break: break-word;
 }
 
+.msg-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.msg-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.msg:hover .msg-controls {
+  opacity: 1;
+}
+
+.msg-control-btn {
+  font-size: 0.72rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, var(--surface));
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.msg-control-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.msg-branch-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-left: auto;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.msg-branch-nav button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 0.25rem;
+}
+
+.msg-branch-nav button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.msg-branch-nav.hidden {
+  display: none;
+}
+
+.regenerate-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-top: 0.25rem;
+  padding: 0.35rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.regenerate-menu button {
+  text-align: left;
+  font-size: 0.75rem;
+  padding: 0.35rem 0.5rem;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.regenerate-menu button:hover {
+  background: var(--surface-2, rgba(128, 128, 128, 0.12));
+}
+
 .msg.user {
   align-self: flex-end;
   background: var(--accent);
