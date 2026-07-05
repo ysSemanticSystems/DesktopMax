@@ -1,0 +1,13 @@
+---
+description: Rust crate patterns for DesktopMax
+globs: crates/**/*.rs
+alwaysApply: false
+---
+
+# Rust crates
+
+- Use `desktopmax_core::Result` / `Error` in memory crate; `anyhow` only in CLI binary.
+- Async DB via `sqlx` + `tokio`; no blocking postgres in Tauri commands (use `tokio::sync::Mutex`).
+- Provider trait lives in `crates/core/src/provider/` — extend there for new LLM backends.
+- New memory tables: add SQL to `docker/init/` with version in `schema_migrations`.
+- Fact lifecycle: `is_active`, `valid_from`, `valid_until`, `superseded_by` — never hard-delete user facts.

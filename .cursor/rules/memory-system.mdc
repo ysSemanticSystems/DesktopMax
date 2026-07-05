@@ -1,0 +1,30 @@
+---
+description: Hybrid memory system (extraction, consolidation, resolution)
+globs: crates/memory/**/*
+alwaysApply: false
+---
+
+# Memory system
+
+Architecture: **Postgres + pgvector** (hybrid), not vector-only. See `docs/MEMORY.md`.
+
+## Layers
+
+1. **Episodic** — `messages`, `memory_episodes`
+2. **Semantic facts** — `memory_facts` with categories (profile, objective, opinion, temporal, …)
+3. **Consolidation** — `consolidate.rs` auto-merges high-similarity duplicates
+4. **Resolution** — `memory_resolution_questions` when merge is ambiguous
+
+## Temporal rules
+
+- Auto-merge only when similarity ≥ 0.92 or same subject + similarity ≥ 0.75.
+- Conflicts queue resolution questions with options: `merge_longer`, `merge_newer`, `supersede_old`, `keep_both`.
+- Inject pending resolutions via `<memory_resolution_needed>` in `prepare_turn`.
+
+## CLI
+
+```bash
+cargo run -p desktopmax-cli -- memory consolidate
+cargo run -p desktopmax-cli -- memory resolutions
+cargo run -p desktopmax-cli -- memory resolve <id> <option-id>
+```

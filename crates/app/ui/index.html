@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DesktopMax</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <div class="shell">
+    <nav class="nav" aria-label="Main">
+      <div class="nav-brand">Desktop<span>Max</span></div>
+      <div class="nav-links">
+        <button class="nav-link active" data-view="chat" type="button">
+          <span class="nav-icon">💬</span> Chat
+        </button>
+        <button class="nav-link" data-view="memory" type="button">
+          <span class="nav-icon">🧠</span> Memory
+          <span class="badge hidden" id="nav-memory-badge">0</span>
+        </button>
+        <button class="nav-link" data-view="knowledge" type="button">
+          <span class="nav-icon">📚</span> Knowledge
+        </button>
+        <button class="nav-link" data-view="settings" type="button">
+          <span class="nav-icon">⚙️</span> Settings
+        </button>
+      </div>
+      <div class="nav-footer">
+        <div class="connection-pill" id="connection-pill">Checking connection…</div>
+      </div>
+    </nav>
+
+    <main class="content">
+      <!-- CHAT -->
+      <section class="view active" id="view-chat" aria-label="Chat">
+        <header class="view-header">
+          <div>
+            <h1 id="chat-title">Chat</h1>
+            <p class="subtitle" id="chat-subtitle">Ask anything — your conversations stay private on your machine.</p>
+          </div>
+          <button class="btn ghost memory-chip hidden" id="memory-chip" type="button">
+            <span id="memory-chip-text">Review memories</span>
+          </button>
+          <button class="btn ghost scope-chip hidden" id="scope-chip" type="button">
+            <span id="scope-chip-text">📚 Project</span>
+          </button>
+        </header>
+        <div class="messages" id="messages">
+          <div class="welcome" id="welcome">
+            <h2>Welcome back</h2>
+            <p>I'm your desktop assistant. I can chat, help with code, or work through files with you.</p>
+            <p class="hint">New things I learn about you will appear in Memory for your approval — nothing is saved without you saying yes.</p>
+          </div>
+        </div>
+        <footer class="composer-wrap">
+          <div class="composer">
+            <textarea id="chat-input" rows="1" placeholder="Message DesktopMax…" aria-label="Message"></textarea>
+            <button class="btn primary" id="send-btn" type="button" disabled>Send</button>
+          </div>
+        </footer>
+      </section>
+
+      <!-- MEMORY -->
+      <section class="view" id="view-memory" aria-label="Memory">
+        <header class="view-header">
+          <div>
+            <h1>Memory</h1>
+            <p class="subtitle">You control what I remember. Review suggestions, add your own, or remove anything.</p>
+          </div>
+        </header>
+        <div class="memory-body">
+          <div class="memory-section" id="section-pending">
+            <h2>Waiting for your approval <span class="count" id="pending-count"></span></h2>
+            <p class="section-desc">These came from recent chats. Approve to help me remember, or dismiss if they're wrong.</p>
+            <div class="card-list" id="pending-list"></div>
+            <p class="empty-note hidden" id="pending-empty">Nothing waiting — you're all caught up.</p>
+          </div>
+
+          <div class="memory-section" id="section-questions">
+            <h2>Needs a quick decision</h2>
+            <p class="section-desc">I found similar memories that might overlap. Pick what feels right.</p>
+            <div class="card-list" id="questions-list"></div>
+            <p class="empty-note hidden" id="questions-empty">No open questions.</p>
+          </div>
+
+          <div class="memory-section">
+            <h2>What I remember</h2>
+            <div class="add-memory">
+              <select id="add-category" aria-label="Category">
+                <option value="profile">About you</option>
+                <option value="objective">Goals</option>
+                <option value="opinion">Opinions</option>
+                <option value="temporal">Dates & schedules</option>
+                <option value="preference">Preferences</option>
+                <option value="project">Projects</option>
+              </select>
+              <input type="text" id="add-text" placeholder="Add something you want me to remember…" />
+              <button class="btn primary" id="add-memory-btn" type="button">Add</button>
+            </div>
+            <div class="card-list" id="saved-list"></div>
+            <p class="empty-note hidden" id="saved-empty">No saved memories yet.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- KNOWLEDGE -->
+      <section class="view" id="view-knowledge" aria-label="Knowledge">
+        <header class="view-header">
+          <div>
+            <h1>Knowledge Sources</h1>
+            <p class="subtitle">Connect companion services that store domain data locally. DesktopMax retrieves context — your model generates answers.</p>
+          </div>
+        </header>
+        <div class="knowledge-body" id="knowledge-sources-list"></div>
+        <p class="empty-note hidden" id="knowledge-empty">Turn on knowledge in Settings to connect external sources.</p>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="view" id="view-settings" aria-label="Settings">
+        <header class="view-header">
+          <div>
+            <h1>Settings</h1>
+            <p class="subtitle">Connect your AI and choose how memory works.</p>
+          </div>
+        </header>
+        <div class="settings-body">
+          <div class="settings-group">
+            <h2>AI connection</h2>
+            <div class="choice-cards">
+              <label class="choice-card">
+                <input type="radio" name="provider" value="anthropic" checked />
+                <div>
+                  <strong>Claude (Anthropic)</strong>
+                  <span>Cloud — uses your API key</span>
+                </div>
+              </label>
+              <label class="choice-card">
+                <input type="radio" name="provider" value="lmstudio" />
+                <div>
+                  <strong>Local model</strong>
+                  <span>LM Studio on this computer</span>
+                </div>
+              </label>
+            </div>
+            <div class="field" id="field-api-key">
+              <label for="api-key">API key</label>
+              <input type="password" id="api-key" placeholder="Paste your key here" autocomplete="off" />
+            </div>
+            <div class="field hidden" id="field-lmstudio-url">
+              <label for="lmstudio-url">LM Studio address</label>
+              <input type="text" id="lmstudio-url" value="http://localhost:1234/v1" />
+            </div>
+            <button class="btn secondary" id="test-btn" type="button">Test connection</button>
+            <p class="status-line" id="test-result"></p>
+          </div>
+
+          <div class="settings-group">
+            <h2>Conversation style</h2>
+            <div class="choice-cards row">
+              <label class="choice-card compact">
+                <input type="radio" name="mode" value="chat" checked />
+                <div><strong>Chat</strong></div>
+              </label>
+              <label class="choice-card compact">
+                <input type="radio" name="mode" value="code" />
+                <div><strong>Code</strong></div>
+              </label>
+              <label class="choice-card compact">
+                <input type="radio" name="mode" value="cowork" />
+                <div><strong>Cowork</strong></div>
+              </label>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <h2>Memory</h2>
+            <label class="toggle-row">
+              <input type="checkbox" id="memory-enabled" />
+              <span>Remember things across conversations (with your approval)</span>
+            </label>
+            <p class="help">When on, I'll suggest memories after chats. You approve them in the Memory tab — nothing is saved silently.</p>
+          </div>
+
+          <div class="settings-group">
+            <h2>Knowledge</h2>
+            <label class="toggle-row">
+              <input type="checkbox" id="knowledge-enabled" />
+              <span>Search external knowledge sources during chat</span>
+            </label>
+            <p class="help">Retrieves from companion apps like YouTube Recordings (YRT). LM Studio still handles all generation.</p>
+          </div>
+
+          <button class="btn primary" id="save-settings-btn" type="button">Save settings</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Non-blocking memory drawer (chat overlay) -->
+  <aside class="drawer hidden" id="memory-drawer" aria-label="Memory review">
+    <div class="drawer-header">
+      <h2>Review memories</h2>
+      <button class="btn icon" id="close-drawer" type="button" aria-label="Close">✕</button>
+    </div>
+    <p class="drawer-desc">Approve what I should remember. You can keep chatting — this won't block you.</p>
+    <div class="card-list" id="drawer-list"></div>
+  </aside>
+  <div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
+
+  <aside class="drawer hidden" id="scope-drawer" aria-label="Change knowledge scope">
+    <div class="drawer-header">
+      <h2>Active project</h2>
+      <button class="btn icon" id="close-scope-drawer" type="button" aria-label="Close">✕</button>
+    </div>
+    <p class="drawer-desc">Choose which project to search when you chat.</p>
+    <div id="scope-drawer-content"></div>
+  </aside>
+  <div class="drawer-backdrop hidden" id="scope-drawer-backdrop"></div>
+
+  <div class="toast hidden" id="toast" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

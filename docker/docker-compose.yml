@@ -1,0 +1,31 @@
+services:
+  memory-db:
+    image: pgvector/pgvector:pg16
+    container_name: desktopmax-memory-db
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-desktopmax}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-desktopmax}
+      POSTGRES_DB: ${POSTGRES_DB:-desktopmax_memory}
+    ports:
+      - "${MEMORY_DB_HOST:-127.0.0.1}:${MEMORY_DB_PORT:-15433}:5432"
+    volumes:
+      - memory_data:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-desktopmax} -d ${POSTGRES_DB:-desktopmax_memory}",
+        ]
+      interval: 3s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+    shm_size: 128mb
+
+volumes:
+  memory_data:
+    name: desktopmax_memory_data

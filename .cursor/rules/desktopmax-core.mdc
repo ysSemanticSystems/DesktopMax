@@ -1,0 +1,13 @@
+---
+description: Core DesktopMax conventions — always apply in this repo
+alwaysApply: true
+---
+
+# DesktopMax core conventions
+
+- Rust workspace: `crates/core`, `memory`, `cli`, `app`, `tools`.
+- **Do not** add `desktopmax-memory` as a dependency of `desktopmax-core` (circular dep). Wire memory in CLI/app/runtime only.
+- Prompts live in `prompts/`; skills in `skills/` — use manifests, don't hardcode paths.
+- Memory database default: `postgres://desktopmax:desktopmax@127.0.0.1:15433/desktopmax_memory` (not 5433, not 6333).
+- Read `AGENTS.md` for subagent routing and `docs/MEMORY.md` for memory architecture.
+- Prefer `cargo run -p desktopmax-cli -- …` for testing CLI/memory commands.

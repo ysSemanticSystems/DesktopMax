@@ -1,0 +1,26 @@
+# Rust
+/target/
+**/*.rs.bk
+Cargo.lock.bak
+
+# Local configuration (never commit secrets)
+desktopmax.toml
+config.toml
+.env
+docker/.env
+*.local.toml
+
+# OS & editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs & temp
+*.log
+/tmp/
+
+# Tauri build artifacts (regenerated)
+crates/app/gen/

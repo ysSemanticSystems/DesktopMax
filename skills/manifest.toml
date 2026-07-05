@@ -1,0 +1,66 @@
+# DesktopMax skills manifest
+# Claude Code bundled skills from system_prompts_leaks + taste-skill (MIT)
+
+[[skills]]
+id = "design-taste-frontend"
+name = "Design Taste"
+description = "Anti-slop frontend design skill"
+path = "taste-skill/SKILL.md"
+user_invocable = true
+slash_command = "/taste"
+
+[[skills]]
+id = "minimalist-ui"
+name = "Minimalist UI"
+description = "Editorial product UI (Notion/Linear vibes)"
+path = "taste-skill/minimalist.md"
+user_invocable = true
+slash_command = "/minimalist"
+
+[[skills]]
+id = "high-end-visual-design"
+name = "Soft Premium UI"
+description = "Polished, calm, expensive UI"
+path = "taste-skill/soft.md"
+user_invocable = true
+slash_command = "/soft"
+
+[[skills]]
+id = "redesign-existing-projects"
+name = "Redesign"
+description = "Audit and improve existing project UIs"
+path = "taste-skill/redesign.md"
+user_invocable = true
+slash_command = "/redesign"
+
+[[skills]]
+id = "security-review"
+name = "Security Review"
+description = "Security-focused code review"
+path = "claude-code/security-review.md"
+user_invocable = true
+slash_command = "/security-review"
+
+[[skills]]
+id = "code-review"
+name = "Code Review"
+description = "Structured code review"
+path = "claude-code/code-review.md"
+user_invocable = true
+slash_command = "/code-review"
+
+[[skills]]
+id = "debug"
+name = "Debug"
+description = "Systematic debugging workflow"
+path = "claude-code/debug.md"
+user_invocable = true
+slash_command = "/debug"
+
+[[skills]]
+id = "youtube-knowledge"
+name = "YouTube Knowledge"
+description = "Query transcribed YouTube commentary and imported wiki data via YoutubeRecordAndTranscribe"
+path = "knowledge/youtube-knowledge.md"
+user_invocable = true
+slash_command = "/yt"

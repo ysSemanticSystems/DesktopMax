@@ -1,0 +1,22 @@
+[package]
+name = "desktopmax-cli"
+description = "DesktopMax command-line interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "desktopmax"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap = { version = "4", features = ["derive", "env"] }
+desktopmax-core = { path = "../core" }
+desktopmax-memory = { path = "../memory" }
+desktopmax-knowledge = { path = "../knowledge" }
+futures.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true

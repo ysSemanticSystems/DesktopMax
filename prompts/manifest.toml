@@ -1,0 +1,26 @@
+# DesktopMax prompt manifest
+# Sources: https://github.com/asgeirtj/system_prompts_leaks (Anthropic section)
+
+[[modes]]
+id = "chat"
+name = "Chat"
+description = "General Claude Desktop conversation mode"
+system_prompt = "anthropic/chat/claude-sonnet-4.6.md"
+
+[[modes]]
+id = "code"
+name = "Code"
+description = "Claude Code agent mode for software engineering"
+system_prompt = "anthropic/code/claude-code-latest.md"
+desktop_variant = "anthropic/code/claude-desktop-code.md"
+
+[[modes]]
+id = "cowork"
+name = "Cowork"
+description = "Desktop cowork mode for file and task automation"
+system_prompt = "anthropic/cowork/claude-cowork.md"
+
+[tool_supplements]
+glob = "anthropic/tools/glob-tool.md"
+grep = "anthropic/tools/grep-tool.md"
+deferred = "anthropic/tools/deferred-tools.md"

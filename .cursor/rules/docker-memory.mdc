@@ -1,0 +1,13 @@
+---
+description: Docker memory stack and setup scripts
+globs: docker/**/*,scripts/**/*
+alwaysApply: false
+---
+
+# Docker memory stack
+
+- Default host port: **15433** (`MEMORY_DB_PORT` in `docker/.env`).
+- Image: `pgvector/pgvector:pg16`.
+- Init SQL runs only on **empty volume** — for existing volumes use `scripts/migrate-memory.sh` or `docker compose down -v` (destructive).
+- `./scripts/setup-memory.sh` is idempotent: checks Docker, port conflicts, schema, writes `[memory]` to `desktopmax.toml`.
+- Bind to `127.0.0.1` only — do not expose memory DB publicly.

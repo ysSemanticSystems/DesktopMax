@@ -1,0 +1,63 @@
+# DesktopMax configuration
+# Copy to ~/.config/desktopmax/config.toml or ./desktopmax.toml
+
+[provider]
+# "anthropic" for Claude API, "lmstudio" for local OpenAI-compatible servers
+type = "anthropic"
+
+[anthropic]
+# Set DESKTOPMAX_ANTHROPIC_API_KEY env var, or paste key here (not recommended for git)
+api_key = ""
+model = "claude-sonnet-4-6"
+max_tokens = 8192
+# Optional: custom API base for proxies
+# base_url = "https://api.anthropic.com"
+
+[lmstudio]
+# LM Studio exposes an OpenAI-compatible API (default port 1234)
+base_url = "http://localhost:1234/v1"
+api_key = "lm-studio"
+model = ""  # leave empty to auto-detect first loaded model
+max_tokens = 8192
+
+[app]
+default_mode = "chat"  # chat | code | cowork
+working_directory = "."
+stream_responses = true
+include_env_context = true
+
+[skills]
+enabled = true
+auto_load_project_skills = true
+
+[memory]
+# Run: ./scripts/setup-memory.sh  (or: cargo run -p desktopmax-cli -- memory init)
+enabled = false
+database_url = "postgres://desktopmax:desktopmax@127.0.0.1:15433/desktopmax_memory"
+extract_after_turn = true
+inject_into_prompt = true
+max_injected_facts = 24
+max_injected_episodes = 6
+user_external_id = "local"
+embedding_dimensions = 384
+consolidate_after_extract = true
+duplicate_similarity_threshold = 0.55
+require_approval = true
+
+[knowledge]
+# External companion services (retrieval only — LM Studio handles all generation)
+enabled = false
+inject_into_prompt = true
+max_chunks_per_source = 8
+max_total_prompt_chars = 12000
+auto_retrieve = true
+show_citations_in_ui = true
+
+[[knowledge.sources]]
+id = "youtube-recordings"
+type = "yrt"
+enabled = true
+display_name = "YouTube Recordings"
+base_url = "http://127.0.0.1:8787"
+default_scope_id = ""
+health_check_on_startup = true

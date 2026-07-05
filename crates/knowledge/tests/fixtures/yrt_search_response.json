@@ -1,0 +1,31 @@
+[
+  {
+    "score": 0.87,
+    "chunk": {
+      "id": "chunk-001",
+      "title": "Patch 32.2 Beast comp overview",
+      "content": "The beast comp in patch 32.2 favors Alley Cat into Pack Leader transitions. Early token generation from Alleycat is critical.",
+      "source_kind": "transcription",
+      "metadata": {
+        "video_id": "dQw4w9WgXcQ",
+        "start_ms": 125000,
+        "model": "whisper-large-v3-turbo",
+        "project_name": "Hearthstone Battlegrounds"
+      }
+    }
+  },
+  {
+    "score": 0.72,
+    "chunk": {
+      "id": "chunk-002",
+      "title": "Beast tribe wiki — Patch 32.2",
+      "content": "Beasts gained +1/+1 globally in patch 32.2. Pack Leader ability text updated.",
+      "source_kind": "wiki",
+      "metadata": {
+        "path": "tribes/beasts",
+        "patch": "32.2",
+        "project_name": "Hearthstone Battlegrounds"
+      }
+    }
+  }
+]
