@@ -310,7 +310,7 @@ Versioned, searchable prompt library with vendored seeds, per-conversation/proje
 | `prompt` | `id`, `slug`, `title`, `namespace`, `folder_path`, `kind`, `current_version_id`, `is_vendored`, `archived`, timestamps |
 | `prompt_version` | `id`, `prompt_id`, `version`, `body`, `variables` JSONB, `parent_version_id`, `source`, `eval_score`, `note`, `created_at` |
 | `prompt_tag` | `prompt_id`, `tag` |
-| `conversation_prompt_use` | `conversation_id`, `prompt_version_id`, `used_at` |
+| `conversation_prompt_use` | Append-only log: `id`, `conversation_id`, `prompt_version_id`, `used_at` |
 
 `source` enum: `manual`, `import`, `fork`, `self_revision` (Phase 6)
 

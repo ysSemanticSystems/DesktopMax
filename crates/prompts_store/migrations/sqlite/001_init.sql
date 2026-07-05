@@ -35,11 +35,17 @@ CREATE TABLE IF NOT EXISTS prompt_tag (
 );
 
 CREATE TABLE IF NOT EXISTS conversation_prompt_use (
+    id TEXT PRIMARY KEY NOT NULL,
     conversation_id TEXT NOT NULL,
     prompt_version_id TEXT NOT NULL REFERENCES prompt_version(id) ON DELETE CASCADE,
-    used_at TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY (conversation_id, prompt_version_id)
+    used_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE INDEX IF NOT EXISTS idx_conversation_prompt_use_conversation
+    ON conversation_prompt_use(conversation_id, used_at);
+
+CREATE INDEX IF NOT EXISTS idx_conversation_prompt_use_version
+    ON conversation_prompt_use(prompt_version_id);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS prompt_fts USING fts5(
     prompt_id UNINDEXED,

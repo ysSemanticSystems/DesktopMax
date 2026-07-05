@@ -92,6 +92,62 @@ impl PromptStore {
                 .await
                 .map_err(|e| self.db_err(e))?;
         }
+
+        self.migrate_conversation_prompt_use_log().await?;
+        Ok(())
+    }
+
+    /// Migration 002: recreate `conversation_prompt_use` as append-only log (id PK).
+    async fn migrate_conversation_prompt_use_log(&self) -> Result<()> {
+        let applied: Option<i32> =
+            sqlx::query_scalar("SELECT version FROM schema_migrations WHERE version = 2")
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|e| self.db_err(e))?;
+        if applied.is_some() {
+            return Ok(());
+        }
+
+        let has_id: Option<i32> = sqlx::query_scalar(
+            "SELECT 1 FROM pragma_table_info('conversation_prompt_use') WHERE name = 'id' LIMIT 1",
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| self.db_err(e))?;
+        if has_id.is_some() {
+            sqlx::query("INSERT INTO schema_migrations (version) VALUES (2)")
+                .execute(&self.pool)
+                .await
+                .map_err(|e| self.db_err(e))?;
+            return Ok(());
+        }
+
+        let table_exists: Option<i32> = sqlx::query_scalar(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'conversation_prompt_use' LIMIT 1",
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| self.db_err(e))?;
+
+        if table_exists.is_some() {
+            let legacy_sql =
+                include_str!("../migrations/sqlite/002_conversation_prompt_use_log.sql");
+            for statement in legacy_sql
+                .split(';')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                sqlx::query(statement)
+                    .execute(&self.pool)
+                    .await
+                    .map_err(|e| self.db_err(e))?;
+            }
+        }
+
+        sqlx::query("INSERT INTO schema_migrations (version) VALUES (2)")
+            .execute(&self.pool)
+            .await
+            .map_err(|e| self.db_err(e))?;
         Ok(())
     }
 
@@ -100,6 +156,11 @@ impl PromptStore {
             path: self.db_path.display().to_string(),
             source,
         }
+    }
+
+    #[cfg(test)]
+    fn pool(&self) -> &SqlitePool {
+        &self.pool
     }
 
     pub async fn list_prompts(
@@ -472,11 +533,11 @@ impl PromptStore {
     ) -> Result<()> {
         sqlx::query(
             r#"
-            INSERT INTO conversation_prompt_use (conversation_id, prompt_version_id, used_at)
-            VALUES (?1, ?2, datetime('now'))
-            ON CONFLICT(conversation_id, prompt_version_id) DO UPDATE SET used_at = excluded.used_at
+            INSERT INTO conversation_prompt_use (id, conversation_id, prompt_version_id, used_at)
+            VALUES (?1, ?2, ?3, datetime('now'))
             "#,
         )
+        .bind(Uuid::new_v4().to_string())
         .bind(conversation_id.to_string())
         .bind(version_id.to_string())
         .execute(&self.pool)
@@ -671,6 +732,48 @@ mod tests {
         let current = store.get_with_current(created.prompt.id).await.unwrap();
         assert_eq!(current.version.id, v1_id);
         assert_eq!(current.version.body, "version one");
+    }
+
+    #[tokio::test]
+    async fn conversation_use_append_only_log() {
+        let (store, _dir) = test_store().await;
+        let created = store
+            .create_prompt(
+                &CreatePromptInput {
+                    slug: "test/use-log".into(),
+                    title: "Use log".into(),
+                    namespace: None,
+                    folder_path: None,
+                    kind: None,
+                    body: "body".into(),
+                    variables: Vec::new(),
+                    tags: vec![],
+                    note: None,
+                },
+                false,
+                VersionSource::Manual,
+            )
+            .await
+            .unwrap();
+        let conv_id = Uuid::new_v4();
+        let version_id = created.version.id;
+        store
+            .record_conversation_use(conv_id, version_id)
+            .await
+            .unwrap();
+        store
+            .record_conversation_use(conv_id, version_id)
+            .await
+            .unwrap();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM conversation_prompt_use WHERE conversation_id = ?1 AND prompt_version_id = ?2",
+        )
+        .bind(conv_id.to_string())
+        .bind(version_id.to_string())
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(count, 2);
     }
 
     #[tokio::test]

@@ -33,7 +33,7 @@ export DESKTOPMAX_PROMPTS_DB=/path/to/prompts.db
 | `prompt` | Metadata: slug, title, namespace, vendored flag, current version |
 | `prompt_version` | Immutable body snapshots with variables JSON and lineage |
 | `prompt_tag` | Organization tags |
-| `conversation_prompt_use` | Audit trail when a version is applied to a conversation |
+| `conversation_prompt_use` | Append-only log: each row is one application of a version to a conversation (`id`, `conversation_id`, `prompt_version_id`, `used_at`) |
 | `prompt_fts` | FTS5 over title + current body |
 
 ## Vendored import
