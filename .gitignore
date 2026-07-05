@@ -9,19 +9,20 @@ config.toml
 .env
 .env.*
 docker/.env
-*.local.toml
-secrets/
+/*.local.toml
+/secrets/
 credentials.json
 *.pem
 *.key
 
-# Local chat/session data (if ever written under the repo)
-chat-logs/
-conversations/
-sessions/
-*.sqlite
-*.sqlite3
-data/
+# Local chat/session data (repo-root runtime only — MUST be anchored; see AGENTS.md)
+/chat-logs/
+/conversations/
+/sessions/
+/*.sqlite
+/*.sqlite3
+/data/
+/data/**/*.sqlite*
 
 # OS & editors
 .DS_Store
