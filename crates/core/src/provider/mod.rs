@@ -51,6 +51,10 @@ pub type ResponseStream = Pin<Box<dyn Stream<Item = StreamChunk> + Send>>;
 pub trait LlmProvider: Send + Sync {
     fn name(&self) -> &str;
     fn model(&self) -> &str;
+    /// Use short system prompts suited to small local context windows.
+    fn compact_prompts(&self) -> bool {
+        false
+    }
     async fn list_models(&self) -> crate::Result<Vec<ModelInfo>>;
     async fn complete(&self, request: CompletionRequest) -> crate::Result<CompletionResponse>;
     async fn stream(&self, request: CompletionRequest) -> crate::Result<ResponseStream>;

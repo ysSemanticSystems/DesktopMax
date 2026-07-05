@@ -1,8 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bootstrap;
 mod state;
 
 use std::path::PathBuf;
+use std::time::Duration;
+
+use bootstrap::{ensure_user_config, init_bundled_resources, start_background_services};
 
 use desktopmax_core::messages::Role;
 use desktopmax_core::provider::factory;
@@ -11,7 +15,7 @@ use desktopmax_knowledge::{CommandOutcome, KnowledgeRuntime};
 use desktopmax_memory::{MemoryCategory, MemoryConsolidator};
 use serde::{Deserialize, Serialize};
 use state::AppState;
-use tauri::{Emitter, Manager, State};
+use tauri::{ipc::Channel, AppHandle, Emitter, Manager, State};
 use tokio::sync::Mutex;
 use tracing_subscriber::EnvFilter;
 
@@ -67,17 +71,33 @@ async fn get_dashboard(state: State<'_, Mutex<AppState>>) -> Result<Dashboard, S
     let mut saved_memory_count = 0i64;
 
     if state.config.memory.enabled {
-        if let Ok(Some(mem)) = state.memory().await {
-            memory_connected = true;
-            let user_id = mem.store().ensure_user().await.map_err(|e| e.to_string())?;
-            pending_memory_count = mem.store().count_pending(user_id).await.unwrap_or(0);
-            pending_questions_count =
-                MemoryConsolidator::list_pending_resolutions(mem.store(), user_id)
-                    .await
-                    .map(|q| q.len())
-                    .unwrap_or(0);
-            let stats = mem.store().stats(user_id).await.map_err(|e| e.to_string())?;
-            saved_memory_count = stats.2;
+        let memory_stats = tokio::time::timeout(Duration::from_millis(800), async {
+            if let Ok(Some(mem)) = state.memory().await {
+                let user_id = mem.store().ensure_user().await.ok()?;
+                let pending_memory_count = mem.store().count_pending(user_id).await.unwrap_or(0);
+                let pending_questions_count =
+                    MemoryConsolidator::list_pending_resolutions(mem.store(), user_id)
+                        .await
+                        .map(|q| q.len())
+                        .unwrap_or(0);
+                let stats = mem.store().stats(user_id).await.ok()?;
+                Some((
+                    true,
+                    pending_memory_count,
+                    pending_questions_count,
+                    stats.2,
+                ))
+            } else {
+                None
+            }
+        })
+        .await;
+
+        if let Ok(Some((connected, pending, questions, saved))) = memory_stats {
+            memory_connected = connected;
+            pending_memory_count = pending;
+            pending_questions_count = questions;
+            saved_memory_count = saved;
         }
     }
 
@@ -106,11 +126,19 @@ async fn get_settings(state: State<'_, Mutex<AppState>>) -> Result<serde_json::V
         },
         "mode": state.session.mode.as_str(),
         "anthropic_model": state.config.anthropic.model,
+        "lmstudio_model": state.config.lmstudio.model,
+        "model": match state.config.provider.kind {
+            ProviderKind::Anthropic => state.config.anthropic.model.clone(),
+            ProviderKind::Lmstudio => state.config.lmstudio.model.clone(),
+        },
         "lmstudio_url": state.config.lmstudio.base_url,
         "memory_enabled": state.config.memory.enabled,
         "knowledge_enabled": state.config.knowledge.enabled,
-        "has_api_key": !state.config.anthropic.api_key.is_empty()
-            || !state.config.lmstudio.api_key.is_empty(),
+        "api_key_required": state.config.provider.kind == ProviderKind::Anthropic,
+        "has_api_key": match state.config.provider.kind {
+            ProviderKind::Anthropic => !state.config.anthropic.api_key.is_empty(),
+            ProviderKind::Lmstudio => true,
+        },
     }))
 }
 
@@ -118,10 +146,52 @@ async fn get_settings(state: State<'_, Mutex<AppState>>) -> Result<serde_json::V
 struct SaveSettingsRequest {
     provider: String,
     mode: String,
+    model: Option<String>,
     api_key: Option<String>,
     lmstudio_url: Option<String>,
     memory_enabled: Option<bool>,
     knowledge_enabled: Option<bool>,
+}
+
+fn apply_settings_config(config: &mut AppConfig, payload: &SaveSettingsRequest) {
+    config.provider.kind = match payload.provider.as_str() {
+        "lmstudio" => ProviderKind::Lmstudio,
+        _ => ProviderKind::Anthropic,
+    };
+    if let Some(key) = &payload.api_key {
+        if !key.is_empty() {
+            match payload.provider.as_str() {
+                "lmstudio" => config.lmstudio.api_key = key.clone(),
+                _ => config.anthropic.api_key = key.clone(),
+            }
+        }
+    }
+    if let Some(url) = &payload.lmstudio_url {
+        if !url.is_empty() {
+            config.lmstudio.base_url = url.clone();
+        }
+    }
+    if let Some(model) = &payload.model {
+        if !model.is_empty() {
+            match payload.provider.as_str() {
+                "lmstudio" => config.lmstudio.model = model.clone(),
+                _ => config.anthropic.model = model.clone(),
+            }
+        }
+    }
+    if let Some(enabled) = payload.memory_enabled {
+        config.memory.enabled = enabled;
+    }
+    if let Some(enabled) = payload.knowledge_enabled {
+        config.knowledge.enabled = enabled;
+    }
+}
+
+fn apply_settings(config: &mut AppConfig, session: &mut Session, payload: &SaveSettingsRequest) {
+    apply_settings_config(config, payload);
+    if let Some(mode) = ModeId::from_str_id(&payload.mode) {
+        session.set_mode(mode);
+    }
 }
 
 #[tauri::command]
@@ -130,47 +200,72 @@ async fn save_settings(
     state: State<'_, Mutex<AppState>>,
 ) -> Result<(), String> {
     let mut state = state.lock().await;
-    state.config.provider.kind = match payload.provider.as_str() {
-        "lmstudio" => ProviderKind::Lmstudio,
-        _ => ProviderKind::Anthropic,
-    };
-    if let Some(mode) = ModeId::from_str_id(&payload.mode) {
-        state.session.set_mode(mode);
+    {
+        let AppState {
+            ref mut config,
+            ref mut session,
+            ..
+        } = &mut *state;
+        apply_settings(config, session, &payload);
     }
-    if let Some(key) = payload.api_key {
-        match payload.provider.as_str() {
-            "lmstudio" => state.config.lmstudio.api_key = key,
-            _ => state.config.anthropic.api_key = key,
-        }
-    }
-    if let Some(url) = payload.lmstudio_url {
-        state.config.lmstudio.base_url = url;
-    }
-    if let Some(enabled) = payload.memory_enabled {
-        state.config.memory.enabled = enabled;
+    if payload.memory_enabled.is_some() {
         state.clear_memory();
     }
-    if let Some(enabled) = payload.knowledge_enabled {
-        state.config.knowledge.enabled = enabled;
+    if payload.knowledge_enabled.is_some() {
         state.clear_knowledge();
     }
+    state.config.save().map_err(|e| e.to_string())?;
     state.reload_agent().map_err(|e| e.to_string())?;
-    save_config_file(&state.config)?;
-    Ok(())
-}
-
-fn save_config_file(config: &AppConfig) -> Result<(), String> {
-    let path = desktopmax_core::config::discover_config_path()
-        .unwrap_or_else(|| PathBuf::from("desktopmax.toml"));
-    let body = toml::to_string_pretty(config).map_err(|e| e.to_string())?;
-    std::fs::write(path, body).map_err(|e| e.to_string())?;
     Ok(())
 }
 
 #[tauri::command]
-async fn test_connection(state: State<'_, Mutex<AppState>>) -> Result<String, String> {
-    let config = { state.lock().await.config.clone() };
-    factory::health_check(&config)
+async fn list_models(
+    payload: SaveSettingsRequest,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<Vec<serde_json::Value>, String> {
+    let test_config = {
+        let state = state.lock().await;
+        let mut test_config = state.config.clone();
+        apply_settings_config(&mut test_config, &payload);
+        test_config
+    };
+
+    if test_config.provider.kind == ProviderKind::Anthropic
+        && test_config.anthropic.api_key.is_empty()
+    {
+        return Ok(vec![
+            serde_json::json!({"id": "claude-sonnet-4-6", "name": "Claude Sonnet 4.6"}),
+            serde_json::json!({"id": "claude-opus-4-6", "name": "Claude Opus 4.6"}),
+            serde_json::json!({"id": "claude-haiku-4-5-20251001", "name": "Claude Haiku 4.5"}),
+        ]);
+    }
+
+    let provider = factory::from_config(&test_config).map_err(|e| e.to_string())?;
+    let models = provider.list_models().await.map_err(|e| e.to_string())?;
+    Ok(models
+        .into_iter()
+        .map(|m| {
+            serde_json::json!({
+                "id": m.id,
+                "name": m.name,
+            })
+        })
+        .collect())
+}
+
+#[tauri::command]
+async fn test_connection(
+    payload: SaveSettingsRequest,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<String, String> {
+    let test_config = {
+        let state = state.lock().await;
+        let mut test_config = state.config.clone();
+        apply_settings_config(&mut test_config, &payload);
+        test_config
+    };
+    factory::health_check(&test_config)
         .await
         .map_err(|e| e.to_string())
 }
@@ -178,7 +273,8 @@ async fn test_connection(state: State<'_, Mutex<AppState>>) -> Result<String, St
 #[tauri::command]
 async fn send_message(
     message: String,
-    window: tauri::Window,
+    on_event: Channel<ChatEvent>,
+    app: AppHandle,
     state: State<'_, Mutex<AppState>>,
 ) -> Result<(), String> {
     let (agent, memory_enabled, knowledge_enabled) = {
@@ -201,16 +297,15 @@ async fn send_message(
                 let mut k = knowledge.lock().await;
                 match k.handle_slash_command(&mut state.session, &message).await {
                     Ok(CommandOutcome::Handled(msg)) => {
-                        let _ = window.emit(
-                            "chat-event",
-                            ChatEvent {
+                        on_event
+                            .send(ChatEvent {
                                 kind: "handled".into(),
                                 content: msg,
                                 tool_name: None,
                                 is_error: None,
                                 citations: None,
-                            },
-                        );
+                            })
+                            .map_err(|e| e.to_string())?;
                         return Ok(());
                     }
                     Ok(CommandOutcome::Continue) => {}
@@ -231,10 +326,10 @@ async fn send_message(
         }
     }
 
-    let app = window.app_handle().clone();
-    let window_clone = window.clone();
+    let channel = on_event.clone();
+    let app = app.clone();
 
-    tokio::spawn(async move {
+    tauri::async_runtime::spawn(async move {
         let state_handle = app.state::<Mutex<AppState>>();
         let before_count = {
             let state = state_handle.lock().await;
@@ -245,17 +340,14 @@ async fn send_message(
             let mut state = state_handle.lock().await;
             agent
                 .stream_send(&mut state.session, &message, |event| {
-                    emit_chat(&window_clone, event);
+                    let _ = send_chat(&channel, event);
                 })
                 .await
         }
         .await;
 
         if let Err(err) = result {
-            emit_chat(
-                &window_clone,
-                AgentEvent::Error(err.to_string()),
-            );
+            let _ = send_chat(&channel, AgentEvent::Error(err.to_string()));
         }
         let citations = {
             let state = state_handle.lock().await;
@@ -267,16 +359,24 @@ async fn send_message(
                 None
             }
         };
-        let _ = window_clone.emit(
-            "chat-event",
-            ChatEvent {
-                kind: "done".into(),
-                content: String::new(),
-                tool_name: None,
-                is_error: None,
-                citations,
-            },
-        );
+        let final_text = {
+            let state = state_handle.lock().await;
+            state
+                .session
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.role == Role::Assistant)
+                .map(|m| m.text())
+                .unwrap_or_default()
+        };
+        let _ = channel.send(ChatEvent {
+            kind: "done".into(),
+            content: final_text,
+            tool_name: None,
+            is_error: None,
+            citations,
+        });
 
         // Persist messages & queue memories (non-blocking for user)
         let mut state = state_handle.lock().await;
@@ -296,23 +396,20 @@ async fn send_message(
                 }
             }
         }
-        let _ = window_clone.emit("memory-queue-updated", ());
+        let _ = app.emit("memory-queue-updated", ());
 
         // Extraction runs in background; notify again when it likely finishes.
         let app_delayed = app.clone();
-        tokio::spawn(async move {
+        tauri::async_runtime::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            let _ = app_delayed
-                .get_webview_window("main")
-                .or_else(|| app_delayed.webview_windows().values().next().cloned())
-                .map(|w| w.emit("memory-queue-updated", ()));
+            let _ = app_delayed.emit("memory-queue-updated", ());
         });
     });
 
     Ok(())
 }
 
-fn emit_chat(window: &tauri::Window, event: AgentEvent) {
+fn send_chat(channel: &Channel<ChatEvent>, event: AgentEvent) -> Result<(), String> {
     let payload = match event {
         AgentEvent::TextDelta(delta) => ChatEvent {
             kind: "text_delta".into(),
@@ -354,7 +451,7 @@ fn emit_chat(window: &tauri::Window, event: AgentEvent) {
             citations: None,
         },
     };
-    let _ = window.emit("chat-event", payload);
+    channel.send(payload).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -654,19 +751,31 @@ fn main() {
         .with_env_filter(EnvFilter::from_default_env())
         .init();
 
+    ensure_user_config();
+    desktopmax_core::paths::init_resource_env();
     let config = AppConfig::load().unwrap_or_default();
     let workdir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mode = ModeId::from_str_id(&config.app.default_mode).unwrap_or(ModeId::Chat);
     let session = Session::new(mode, workdir);
-    let app_state = AppState::new(config, session);
+    let app_state = AppState::new(config.clone(), session);
+    let boot_config = config;
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .setup(move |app| {
+            init_bundled_resources(app.handle());
+            let cfg = boot_config.clone();
+            tauri::async_runtime::spawn(async move {
+                start_background_services(&cfg).await;
+            });
+            Ok(())
+        })
         .manage(Mutex::new(app_state))
         .invoke_handler(tauri::generate_handler![
             get_dashboard,
             get_settings,
             save_settings,
+            list_models,
             test_connection,
             send_message,
             list_skills,

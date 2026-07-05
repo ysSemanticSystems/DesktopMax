@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use desktopmax_core::provider::factory;
-use desktopmax_core::{Agent, AppConfig, Session};
+use desktopmax_core::{Agent, AppConfig, PromptRegistry, Session, SkillRegistry};
 use desktopmax_knowledge::KnowledgeRuntime;
 use desktopmax_memory::{settings_from_config, MemoryRuntime};
 
@@ -9,16 +9,22 @@ pub struct AppState {
     pub config: AppConfig,
     pub session: Session,
     pub agent: Option<Arc<Agent>>,
+    prompts: PromptRegistry,
+    skills: SkillRegistry,
     memory: Option<Arc<MemoryRuntime>>,
     knowledge: Option<Arc<tokio::sync::Mutex<KnowledgeRuntime>>>,
 }
 
 impl AppState {
     pub fn new(config: AppConfig, session: Session) -> Self {
+        let prompts = PromptRegistry::discover().expect("prompt registry");
+        let skills = SkillRegistry::discover().expect("skill registry");
         let mut state = Self {
             config,
             session,
             agent: None,
+            prompts,
+            skills,
             memory: None,
             knowledge: None,
         };
@@ -28,7 +34,7 @@ impl AppState {
 
     pub fn reload_agent(&mut self) -> desktopmax_core::Result<()> {
         let provider = factory::from_config(&self.config)?;
-        let agent = Agent::new(provider)?;
+        let agent = Agent::from_parts(provider, self.prompts.clone_registry(), self.skills.clone_registry())?;
         self.agent = Some(Arc::new(agent));
         Ok(())
     }

@@ -7,8 +7,21 @@ Cargo.lock.bak
 desktopmax.toml
 config.toml
 .env
+.env.*
 docker/.env
 *.local.toml
+secrets/
+credentials.json
+*.pem
+*.key
+
+# Local chat/session data (if ever written under the repo)
+chat-logs/
+conversations/
+sessions/
+*.sqlite
+*.sqlite3
+data/
 
 # OS & editors
 .DS_Store

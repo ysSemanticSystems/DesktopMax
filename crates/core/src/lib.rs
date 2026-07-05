@@ -1,3 +1,4 @@
+pub mod paths;
 pub mod agent;
 pub mod config;
 pub mod error;

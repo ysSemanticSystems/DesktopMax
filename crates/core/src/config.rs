@@ -53,6 +53,9 @@ pub struct LmStudioConfig {
     pub model: String,
     #[serde(default = "default_max_tokens")]
     pub max_tokens: u32,
+    /// Use short system prompts instead of full Claude prompts (recommended for local models).
+    #[serde(default = "default_true")]
+    pub compact_prompts: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -99,6 +102,9 @@ pub struct MemorySection {
     pub duplicate_similarity_threshold: f32,
     #[serde(default = "default_true")]
     pub require_approval: bool,
+    /// Start Docker memory stack automatically when the app launches.
+    #[serde(default = "default_true")]
+    pub auto_start_stack: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -134,6 +140,18 @@ pub struct KnowledgeSourceEntry {
     pub default_scope_id: Option<String>,
     #[serde(default = "default_true")]
     pub health_check_on_startup: bool,
+    /// When true, DesktopMax starts the companion if health check fails (see start_script).
+    #[serde(default)]
+    pub auto_start: bool,
+    /// Shell script to launch the companion (e.g. YRT's scripts/run.sh).
+    #[serde(default)]
+    pub start_script: Option<String>,
+    #[serde(default = "default_startup_timeout")]
+    pub startup_timeout_secs: u64,
+}
+
+fn default_startup_timeout() -> u64 {
+    90
 }
 
 impl Default for KnowledgeSourceEntry {
@@ -146,6 +164,9 @@ impl Default for KnowledgeSourceEntry {
             base_url: default_yrt_url(),
             default_scope_id: None,
             health_check_on_startup: true,
+            auto_start: false,
+            start_script: None,
+            startup_timeout_secs: default_startup_timeout(),
         }
     }
 }
@@ -190,6 +211,7 @@ impl Default for LmStudioConfig {
             api_key: default_lmstudio_key(),
             model: String::new(),
             max_tokens: default_max_tokens(),
+            compact_prompts: true,
         }
     }
 }
@@ -228,6 +250,7 @@ impl Default for MemorySection {
             consolidate_after_extract: true,
             duplicate_similarity_threshold: default_similarity_threshold(),
             require_approval: true,
+            auto_start_stack: true,
         }
     }
 }
@@ -403,6 +426,34 @@ impl AppConfig {
         std::fs::create_dir_all(&dir)?;
         Ok(dir)
     }
+
+    /// Path used for persisting config (existing file or `~/.config/desktopmax/config.toml`).
+    pub fn save_path() -> crate::Result<PathBuf> {
+        config_write_path()
+    }
+
+    pub fn save(&self) -> crate::Result<PathBuf> {
+        let path = config_write_path()?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let body = toml::to_string_pretty(self)
+            .map_err(|e| crate::Error::Config(format!("failed to serialize config: {e}")))?;
+        std::fs::write(&path, body).map_err(|e| {
+            crate::Error::Io(std::io::Error::new(
+                e.kind(),
+                format!("failed to write config to {}: {e}", path.display()),
+            ))
+        })?;
+        Ok(path)
+    }
+}
+
+pub fn config_write_path() -> crate::Result<PathBuf> {
+    if let Some(path) = discover_config_path() {
+        return Ok(path);
+    }
+    Ok(AppConfig::ensure_config_dir()?.join("config.toml"))
 }
 
 pub fn discover_config_path() -> Option<PathBuf> {

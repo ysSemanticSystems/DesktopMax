@@ -50,9 +50,18 @@ Environment overrides:
 
 ### 2. Desktop app (recommended)
 
+**Development (fast iteration):**
 ```bash
 cargo run -p desktopmax-app
 ```
+
+**macOS application (double-click to open):**
+```bash
+./scripts/build-mac-app.sh          # builds DesktopMax.app, opens Finder
+./scripts/build-mac-app.sh --install # copies to /Applications
+```
+
+On first launch, config is created at `~/.config/desktopmax/config.toml`. With **Knowledge** and **Memory** enabled, DesktopMax automatically starts the Docker memory stack and YoutubeRecordAndTranscribe (when `auto_start = true` and `DESKTOPMAX_YRT_HOME` points to your YRT clone).
 
 The app is the primary interface:
 

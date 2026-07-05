@@ -98,30 +98,63 @@ pub fn build_prompt_context(
     model_name: &str,
     model_id: &str,
     skills: &SkillRegistry,
+    compact: bool,
 ) -> PromptContext {
     let mut ctx = PromptContext::from_env(model_name, model_id, &session.working_directory);
-    let summary = skills.summary_for_prompt();
-    if !summary.is_empty() {
-        ctx.skills_summary = Some(summary);
-    }
-    if let Some(memory) = &session.memory_context {
-        if !memory.is_empty() {
-            ctx.memory_summary = Some(memory.clone());
+    if compact {
+        let summary = skills.summary_compact_for_prompt();
+        if !summary.is_empty() {
+            ctx.skills_summary = Some(summary);
         }
-    }
-    if let Some(knowledge) = &session.knowledge_context {
-        if !knowledge.is_empty() {
-            ctx.knowledge_summary = Some(knowledge.clone());
+        if let Some(memory) = &session.memory_context {
+            if !memory.is_empty() {
+                ctx.memory_summary = Some(truncate_chars(memory, 1_500));
+            }
+        }
+        if let Some(knowledge) = &session.knowledge_context {
+            if !knowledge.is_empty() {
+                ctx.knowledge_summary = Some(truncate_chars(knowledge, 2_000));
+            }
+        }
+    } else {
+        let summary = skills.summary_for_prompt();
+        if !summary.is_empty() {
+            ctx.skills_summary = Some(summary);
+        }
+        if let Some(memory) = &session.memory_context {
+            if !memory.is_empty() {
+                ctx.memory_summary = Some(memory.clone());
+            }
+        }
+        if let Some(knowledge) = &session.knowledge_context {
+            if !knowledge.is_empty() {
+                ctx.knowledge_summary = Some(knowledge.clone());
+            }
         }
     }
     ctx
+}
+
+fn truncate_chars(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    format!(
+        "{}…",
+        text.chars().take(max.saturating_sub(1)).collect::<String>()
+    )
 }
 
 pub fn build_system_prompt(
     registry: &PromptRegistry,
     session: &Session,
     ctx: &PromptContext,
+    compact: bool,
 ) -> crate::Result<String> {
-    let bundle = registry.build(session.mode, ctx)?;
+    let bundle = if compact {
+        registry.build_compact(session.mode, ctx)?
+    } else {
+        registry.build(session.mode, ctx)?
+    };
     Ok(bundle.system_prompt)
 }

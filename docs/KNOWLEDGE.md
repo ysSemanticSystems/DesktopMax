@@ -56,6 +56,8 @@ health_check_on_startup = true
 | `DESKTOPMAX_KNOWLEDGE_ENABLED` | `true` / `1` enables knowledge |
 | `DESKTOPMAX_YRT_URL` | Sets `base_url` on YRT sources |
 | `DESKTOPMAX_YRT_PROJECT` | Sets `default_scope_id` on YRT sources |
+| `DESKTOPMAX_YRT_HOME` | Path to YRT repo — auto-start runs `$DESKTOPMAX_YRT_HOME/scripts/run.sh` |
+| `DESKTOPMAX_YRT_START_SCRIPT` | Explicit path to YRT start script |
 
 ## Ports (do not mix)
 

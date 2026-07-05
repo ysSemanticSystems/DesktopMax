@@ -480,7 +480,44 @@ body {
 .status-line.ok { color: var(--success); }
 .status-line.err { color: var(--danger); }
 
-#save-settings-btn { margin-top: 0.5rem; }
+#save-settings-btn {
+  min-width: 9.5rem;
+  transition: background 0.2s, transform 0.15s;
+}
+#save-settings-btn.saving { opacity: 0.65; cursor: wait; }
+#save-settings-btn.saved {
+  background: var(--success);
+  transform: scale(1.02);
+}
+.settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-top: 0.5rem;
+}
+.save-status {
+  font-size: 0.9rem;
+  color: var(--success);
+  font-weight: 500;
+}
+.save-status.error { color: var(--danger); }
+
+.model-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.model-row select {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.9rem;
+}
 
 /* Drawer */
 .drawer {

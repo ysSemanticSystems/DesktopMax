@@ -1,4 +1,4 @@
-const { invoke } = window.__TAURI__.core;
+const { invoke, Channel } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const shell = window.__TAURI__.plugin?.shell;
 
@@ -24,6 +24,7 @@ function showView(name) {
   if (name === "memory") refreshMemoryView();
   if (name === "knowledge") refreshKnowledgeView();
   if (name === "chat") updateChatHeader();
+  if (name === "settings") loadSettings();
 }
 
 // --- Dashboard & connection ---
@@ -50,6 +51,23 @@ function updateConnectionPill() {
     pill.textContent = "Not connected — open Settings";
     pill.className = "connection-pill warn";
   }
+}
+
+function applyLocalDashboardAfterSave() {
+  const provider = document.querySelector('input[name="provider"]:checked')?.value || "lmstudio";
+  const mode = document.querySelector('input[name="mode"]:checked')?.value || "chat";
+  const modeLabels = { chat: "Chat", code: "Code assistant", cowork: "Cowork" };
+  dashboard = {
+    ...(dashboard || {}),
+    connected: true,
+    provider_label: provider === "lmstudio" ? "Local model (LM Studio)" : "Claude (Anthropic)",
+    mode,
+    mode_label: modeLabels[mode] || "Chat",
+    memory_enabled: $("#memory-enabled")?.checked ?? dashboard?.memory_enabled,
+    knowledge_enabled: $("#knowledge-enabled")?.checked ?? dashboard?.knowledge_enabled,
+  };
+  updateConnectionPill();
+  updateSendState();
 }
 
 function updateMemoryBadges() {
@@ -131,7 +149,9 @@ async function sendMessage() {
   currentAssistantEl.dataset.streaming = "1";
 
   try {
-    await invoke("send_message", { message: text });
+    const channel = new Channel();
+    channel.onmessage = handleChatEvent;
+    await invoke("send_message", { message: text, onEvent: channel });
   } catch (e) {
     streaming = false;
     currentAssistantEl?.remove();
@@ -140,26 +160,40 @@ async function sendMessage() {
   }
 }
 
-function handleChatEvent(ev) {
-  const { kind, content, tool_name, is_error } = ev.payload;
+function handleChatEvent(payload) {
+  const { kind, content, tool_name, is_error, citations } = payload ?? {};
+  if (!kind) return;
 
-  if (kind === "text_delta") {
-    if (currentAssistantEl?.dataset.streaming === "1") {
+  if (kind === "text_delta" && content) {
+    if (!currentAssistantEl) {
+      currentAssistantEl = appendMessage("assistant", "");
+    }
+    if (currentAssistantEl.dataset.streaming === "1") {
       currentAssistantEl.textContent = "";
       delete currentAssistantEl.dataset.streaming;
     }
     currentAssistantEl.textContent += content;
     currentAssistantEl.scrollIntoView({ behavior: "smooth", block: "end" });
   } else if (kind === "turn_complete" && content) {
-    if (currentAssistantEl) currentAssistantEl.textContent = content;
+    if (!currentAssistantEl) {
+      currentAssistantEl = appendMessage("assistant", content);
+    } else {
+      currentAssistantEl.textContent = content;
+    }
+    delete currentAssistantEl?.dataset.streaming;
   } else if (kind === "tool_use") {
     appendMessage("tool", `Using ${tool_name}…`, "tool");
   } else if (kind === "tool_result") {
     const prefix = is_error ? "Tool error" : "Tool result";
     appendMessage("tool", `${prefix} (${tool_name}): ${content.slice(0, 200)}${content.length > 200 ? "…" : ""}`, "tool");
   } else if (kind === "error") {
-    if (currentAssistantEl) currentAssistantEl.remove();
+    streaming = false;
+    if (currentAssistantEl?.dataset.streaming === "1") {
+      currentAssistantEl.remove();
+      currentAssistantEl = null;
+    }
     appendMessage("error", content, "error");
+    updateSendState();
   } else if (kind === "handled") {
     streaming = false;
     currentAssistantEl = null;
@@ -167,8 +201,16 @@ function handleChatEvent(ev) {
     updateSendState();
   } else if (kind === "done") {
     streaming = false;
-    if (ev.payload.citations?.length) {
-      attachCitations(currentAssistantEl, ev.payload.citations);
+    if (content && currentAssistantEl) {
+      currentAssistantEl.textContent = content;
+      delete currentAssistantEl.dataset.streaming;
+    } else if (currentAssistantEl?.dataset.streaming === "1") {
+      currentAssistantEl.remove();
+      appendMessage("error", "No response received from the model.", "error");
+      currentAssistantEl = null;
+    }
+    if (citations?.length && currentAssistantEl) {
+      attachCitations(currentAssistantEl, citations);
     }
     currentAssistantEl = null;
     updateSendState();
@@ -540,6 +582,44 @@ $("#add-memory-btn").addEventListener("click", async () => {
 });
 
 // --- Settings ---
+let savedModelId = "";
+
+async function loadModels(preferredId) {
+  const select = $("#model-select");
+  const help = $("#model-help");
+  if (!select) return;
+
+  select.innerHTML = `<option value="">Loading models…</option>`;
+  select.disabled = true;
+
+  try {
+    const models = await invoke("list_models", { payload: getSettingsPayload() });
+    select.innerHTML = "";
+    if (!models.length) {
+      select.innerHTML = `<option value="">No models found</option>`;
+      help.textContent = "Connect your provider, then click Refresh.";
+      return;
+    }
+    const target = preferredId || savedModelId;
+    models.forEach((m) => {
+      const opt = document.createElement("option");
+      opt.value = m.id;
+      opt.textContent = m.name || m.id;
+      if (target && m.id === target) opt.selected = true;
+      select.appendChild(opt);
+    });
+    if (!select.value && models[0]) {
+      select.value = models[0].id;
+    }
+    help.textContent = `${models.length} model${models.length === 1 ? "" : "s"} available`;
+  } catch (e) {
+    select.innerHTML = `<option value="">Could not load models</option>`;
+    help.textContent = String(e);
+  } finally {
+    select.disabled = false;
+  }
+}
+
 async function loadSettings() {
   try {
     const s = await invoke("get_settings");
@@ -548,31 +628,88 @@ async function loadSettings() {
     $("#memory-enabled").checked = s.memory_enabled;
     $("#knowledge-enabled").checked = s.knowledge_enabled;
     if (s.lmstudio_url) $("#lmstudio-url").value = s.lmstudio_url;
+    savedModelId = s.model || "";
     toggleProviderFields(s.provider);
+    await loadModels(savedModelId);
   } catch (e) {
     console.error(e);
   }
+}
+
+function getSettingsPayload() {
+  const provider = document.querySelector('input[name="provider"]:checked')?.value ?? "anthropic";
+  const mode = document.querySelector('input[name="mode"]:checked')?.value ?? "chat";
+  const apiKey = $("#api-key").value.trim();
+  const model = $("#model-select")?.value || undefined;
+  return {
+    provider,
+    mode,
+    model,
+    memory_enabled: $("#memory-enabled").checked,
+    knowledge_enabled: $("#knowledge-enabled").checked,
+    lmstudio_url: provider === "lmstudio" ? $("#lmstudio-url").value.trim() : undefined,
+    api_key: provider === "anthropic" && apiKey ? apiKey : undefined,
+  };
 }
 
 function toggleProviderFields(provider) {
   const isLocal = provider === "lmstudio";
   $("#field-api-key").classList.toggle("hidden", isLocal);
   $("#field-lmstudio-url").classList.toggle("hidden", !isLocal);
-  $("#field-api-key label").textContent = isLocal ? "API key (if required)" : "API key";
+}
+
+function setSaveButtonState(state, message) {
+  const btn = $("#save-settings-btn");
+  const status = $("#save-status");
+  btn.classList.remove("saving", "saved");
+  status?.classList.add("hidden");
+  status?.classList.remove("error");
+
+  if (state === "idle") {
+    btn.disabled = false;
+    btn.textContent = "Save settings";
+  } else if (state === "saving") {
+    btn.disabled = true;
+    btn.classList.add("saving");
+    btn.textContent = "Saving…";
+  } else if (state === "saved") {
+    btn.disabled = false;
+    btn.classList.add("saved");
+    btn.textContent = "✓ Saved";
+    if (status) {
+      status.textContent = message || "Settings saved successfully";
+      status.classList.remove("hidden", "error");
+    }
+  } else if (state === "error") {
+    btn.disabled = false;
+    btn.textContent = "Save settings";
+    if (status) {
+      status.textContent = message || "Could not save settings";
+      status.classList.remove("hidden");
+      status.classList.add("error");
+    }
+  }
 }
 
 $$('input[name="provider"]').forEach((r) => {
-  r.addEventListener("change", () => toggleProviderFields(r.value));
+  r.addEventListener("change", async () => {
+    toggleProviderFields(r.value);
+    savedModelId = "";
+    await loadModels();
+  });
 });
+
+$("#refresh-models-btn")?.addEventListener("click", () => loadModels());
 
 $("#test-btn").addEventListener("click", async () => {
   const result = $("#test-result");
   result.textContent = "Testing…";
   result.className = "status-line";
   try {
-    const msg = await invoke("test_connection");
+    const msg = await invoke("test_connection", { payload: getSettingsPayload() });
     result.textContent = msg || "Connected successfully";
     result.className = "status-line ok";
+    void loadModels();
   } catch (e) {
     result.textContent = String(e);
     result.className = "status-line err";
@@ -580,23 +717,17 @@ $("#test-btn").addEventListener("click", async () => {
 });
 
 $("#save-settings-btn").addEventListener("click", async () => {
-  const provider = document.querySelector('input[name="provider"]:checked')?.value ?? "anthropic";
-  const mode = document.querySelector('input[name="mode"]:checked')?.value ?? "chat";
-  const apiKey = $("#api-key").value.trim();
-  const payload = {
-    provider,
-    mode,
-    memory_enabled: $("#memory-enabled").checked,
-    knowledge_enabled: $("#knowledge-enabled").checked,
-    lmstudio_url: provider === "lmstudio" ? $("#lmstudio-url").value.trim() : undefined,
-    api_key: apiKey || undefined,
-  };
+  setSaveButtonState("saving");
   try {
-    await invoke("save_settings", { payload });
+    await invoke("save_settings", { payload: getSettingsPayload() });
+    savedModelId = $("#model-select")?.value || "";
     $("#api-key").value = "";
-    await refreshDashboard();
-    toast("Settings saved");
+    applyLocalDashboardAfterSave();
+    setSaveButtonState("saved", "Settings saved — you're ready to chat");
+    setTimeout(() => setSaveButtonState("idle"), 3000);
+    void refreshDashboard();
   } catch (e) {
+    setSaveButtonState("error", String(e));
     toast(String(e), true);
   }
 });
@@ -745,12 +876,16 @@ function toast(msg, isError = false) {
 }
 
 // --- Init ---
-listen("chat-event", handleChatEvent);
-listen("memory-queue-updated", async () => {
-  await refreshDashboard();
-  scheduleMemoryRefresh();
-});
-
-refreshDashboard();
-loadSettings();
-updateSendState();
+(async () => {
+  try {
+    await listen("memory-queue-updated", async () => {
+      await refreshDashboard();
+      scheduleMemoryRefresh();
+    });
+  } catch (e) {
+    console.error("Failed to register memory listener", e);
+  }
+  refreshDashboard();
+  loadSettings();
+  updateSendState();
+})();

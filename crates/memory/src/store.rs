@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -15,11 +17,16 @@ pub struct MemoryStore {
 
 impl MemoryStore {
     pub async fn connect(settings: &MemorySettings) -> Result<Self> {
-        let pool = PgPoolOptions::new()
-            .max_connections(8)
-            .connect(&settings.database_url)
-            .await
-            .map_err(|e| Error::Other(anyhow::anyhow!("memory db connect: {e}")))?;
+        let pool = tokio::time::timeout(
+            Duration::from_secs(2),
+            PgPoolOptions::new()
+                .max_connections(8)
+                .acquire_timeout(Duration::from_secs(2))
+                .connect(&settings.database_url),
+        )
+        .await
+        .map_err(|_| Error::Other(anyhow::anyhow!("memory db connect timed out")))?
+        .map_err(|e| Error::Other(anyhow::anyhow!("memory db connect: {e}")))?;
         Ok(Self {
             pool,
             settings: settings.clone(),
@@ -27,11 +34,16 @@ impl MemoryStore {
     }
 
     pub async fn health_check(database_url: &str) -> Result<String> {
-        let pool = PgPoolOptions::new()
-            .max_connections(1)
-            .connect(database_url)
-            .await
-            .map_err(|e| Error::Other(anyhow::anyhow!("memory db connect: {e}")))?;
+        let pool = tokio::time::timeout(
+            Duration::from_secs(2),
+            PgPoolOptions::new()
+                .max_connections(1)
+                .acquire_timeout(Duration::from_secs(2))
+                .connect(database_url),
+        )
+        .await
+        .map_err(|_| Error::Other(anyhow::anyhow!("memory db connect timed out")))?
+        .map_err(|e| Error::Other(anyhow::anyhow!("memory db connect: {e}")))?;
 
         let version: (i32,) = sqlx::query_as(
             "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",

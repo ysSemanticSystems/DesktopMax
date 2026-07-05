@@ -1,3 +1,4 @@
+pub mod bootstrap;
 pub mod consolidate;
 pub mod extract;
 pub mod retrieve;
@@ -5,6 +6,7 @@ pub mod runtime;
 pub mod store;
 pub mod types;
 
+pub use bootstrap::ensure_memory_stack;
 pub use consolidate::{format_resolution_prompt, MemoryConsolidator};
 pub use extract::MemoryExtractor;
 pub use retrieve::MemoryRetriever;

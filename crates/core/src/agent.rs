@@ -42,10 +42,22 @@ pub struct Agent {
 
 impl Agent {
     pub fn new(provider: Arc<dyn LlmProvider>) -> crate::Result<Self> {
+        Self::from_parts(
+            provider,
+            PromptRegistry::discover()?,
+            SkillRegistry::discover()?,
+        )
+    }
+
+    pub fn from_parts(
+        provider: Arc<dyn LlmProvider>,
+        prompts: PromptRegistry,
+        skills: SkillRegistry,
+    ) -> crate::Result<Self> {
         Ok(Self {
             provider,
-            prompts: PromptRegistry::discover()?,
-            skills: SkillRegistry::discover()?,
+            prompts,
+            skills,
             options: AgentOptions::default(),
         })
     }
@@ -273,14 +285,16 @@ impl Agent {
     }
 
     fn build_request(&self, session: &Session) -> crate::Result<CompletionRequest> {
+        let compact = self.provider.compact_prompts();
         let ctx = build_prompt_context(
             session,
             self.provider.model(),
             self.provider.model(),
             &self.skills,
+            compact,
         );
-        let system = build_system_prompt(&self.prompts, session, &ctx)?;
-        let tools = if session.mode == ModeId::Chat {
+        let system = build_system_prompt(&self.prompts, session, &ctx, compact)?;
+        let tools = if compact || session.mode == ModeId::Chat {
             vec![]
         } else {
             builtin_tools()

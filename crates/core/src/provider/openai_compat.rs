@@ -20,6 +20,7 @@ pub struct OpenAiCompatibleProvider {
     max_tokens: u32,
     base_url: String,
     provider_label: String,
+    compact_prompts: bool,
 }
 
 impl OpenAiCompatibleProvider {
@@ -29,13 +30,35 @@ impl OpenAiCompatibleProvider {
         model: impl Into<String>,
         max_tokens: u32,
     ) -> Self {
+        Self::lmstudio_with_client(
+            Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .build()
+                .unwrap_or_else(|_| Client::new()),
+            base_url,
+            api_key,
+            model,
+            max_tokens,
+            true,
+        )
+    }
+
+    pub fn lmstudio_with_client(
+        client: Client,
+        base_url: impl Into<String>,
+        api_key: impl Into<String>,
+        model: impl Into<String>,
+        max_tokens: u32,
+        compact_prompts: bool,
+    ) -> Self {
         Self {
-            client: Client::new(),
+            client,
             api_key: api_key.into(),
             model: model.into(),
             max_tokens,
             base_url: base_url.into(),
             provider_label: "lmstudio".into(),
+            compact_prompts,
         }
     }
 
@@ -111,6 +134,10 @@ impl LlmProvider for OpenAiCompatibleProvider {
 
     fn model(&self) -> &str {
         &self.model
+    }
+
+    fn compact_prompts(&self) -> bool {
+        self.compact_prompts
     }
 
     async fn list_models(&self) -> crate::Result<Vec<ModelInfo>> {
@@ -236,30 +263,38 @@ impl LlmProvider for OpenAiCompatibleProvider {
                 while let Some(pos) = buffer.find('\n') {
                     let line = buffer[..pos].trim().to_string();
                     buffer = buffer[pos + 1..].to_string();
-                    if let Some(data) = line.strip_prefix("data: ") {
-                        if data == "[DONE]" {
-                            let _ = tx.send(StreamChunk::Done(CompletionResponse {
-                                message: Message::assistant_text(text.clone()),
-                                stop_reason: Some("stop".into()),
-                                model: model.clone(),
-                                input_tokens: None,
-                                output_tokens: None,
-                            }));
-                            return;
-                        }
-                        if let Ok(event) = serde_json::from_str::<OpenAiStreamChunk>(data) {
-                            if let Some(delta) = event
-                                .choices
-                                .and_then(|c| c.into_iter().next())
-                                .and_then(|c| c.delta)
-                                .and_then(|d| d.content)
-                            {
-                                text.push_str(&delta);
-                                let _ = tx.send(StreamChunk::TextDelta(delta));
-                            }
-                        }
+                    let Some(data) = sse_data_payload(&line) else {
+                        continue;
+                    };
+                    if data == "[DONE]" {
+                        let _ = tx.send(StreamChunk::Done(CompletionResponse {
+                            message: Message::assistant_text(text.clone()),
+                            stop_reason: Some("stop".into()),
+                            model: model.clone(),
+                            input_tokens: None,
+                            output_tokens: None,
+                        }));
+                        return;
+                    }
+                    if let Some(delta) = extract_stream_delta(data) {
+                        text.push_str(&delta);
+                        let _ = tx.send(StreamChunk::TextDelta(delta));
                     }
                 }
+            }
+
+            if text.is_empty() {
+                let _ = tx.send(StreamChunk::Error(
+                    "LM Studio closed the connection before generating a response".into(),
+                ));
+            } else {
+                let _ = tx.send(StreamChunk::Done(CompletionResponse {
+                    message: Message::assistant_text(text.clone()),
+                    stop_reason: Some("stop".into()),
+                    model: model.clone(),
+                    input_tokens: None,
+                    output_tokens: None,
+                }));
             }
         });
 
@@ -301,19 +336,50 @@ struct OpenAiUsage {
     completion_tokens: u32,
 }
 
-#[derive(Debug, Deserialize)]
-struct OpenAiStreamChunk {
-    choices: Option<Vec<OpenAiStreamChoice>>,
+fn sse_data_payload(line: &str) -> Option<&str> {
+    let line = line.trim();
+    if !line.starts_with("data:") {
+        return None;
+    }
+    let data = line["data:".len()..].trim();
+    if data.is_empty() {
+        None
+    } else {
+        Some(data)
+    }
 }
 
-#[derive(Debug, Deserialize)]
-struct OpenAiStreamChoice {
-    delta: Option<OpenAiStreamDelta>,
-}
+/// Extract streamed text from an OpenAI-compatible SSE JSON payload.
+/// LM Studio may emit tokens in `delta.content`, `delta.reasoning`, or a final `message.content`.
+fn extract_stream_delta(data: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(data).ok()?;
+    let choice = value.get("choices")?.as_array()?.first()?;
 
-#[derive(Debug, Deserialize)]
-struct OpenAiStreamDelta {
-    content: Option<String>,
+    if let Some(delta) = choice.get("delta") {
+        for key in ["content", "reasoning", "reasoning_content", "text"] {
+            if let Some(part) = delta.get(key).and_then(|v| v.as_str()) {
+                if !part.is_empty() {
+                    return Some(part.to_string());
+                }
+            }
+        }
+    }
+
+    if let Some(content) = choice
+        .get("message")
+        .and_then(|m| m.get("content"))
+        .and_then(|c| c.as_str())
+    {
+        if !content.is_empty() {
+            return Some(content.to_string());
+        }
+    }
+
+    choice
+        .get("text")
+        .and_then(|t| t.as_str())
+        .filter(|t| !t.is_empty())
+        .map(|t| t.to_string())
 }
 
 pub type SharedProvider = Arc<dyn LlmProvider>;

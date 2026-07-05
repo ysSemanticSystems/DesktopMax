@@ -152,6 +152,17 @@
             <div class="field hidden" id="field-lmstudio-url">
               <label for="lmstudio-url">LM Studio address</label>
               <input type="text" id="lmstudio-url" value="http://localhost:1234/v1" />
+              <p class="help">Start LM Studio and enable the local server — no API key required.</p>
+            </div>
+            <div class="field" id="field-model">
+              <label for="model-select">Model</label>
+              <div class="model-row">
+                <select id="model-select" aria-label="Model">
+                  <option value="">Select a model…</option>
+                </select>
+                <button class="btn secondary small" id="refresh-models-btn" type="button">Refresh</button>
+              </div>
+              <p class="help" id="model-help">Choose which model powers your conversations.</p>
             </div>
             <button class="btn secondary" id="test-btn" type="button">Test connection</button>
             <p class="status-line" id="test-result"></p>
@@ -193,7 +204,10 @@
             <p class="help">Retrieves from companion apps like YouTube Recordings (YRT). LM Studio still handles all generation.</p>
           </div>
 
-          <button class="btn primary" id="save-settings-btn" type="button">Save settings</button>
+          <div class="settings-actions">
+            <button class="btn primary" id="save-settings-btn" type="button">Save settings</button>
+            <p class="save-status hidden" id="save-status" role="status"></p>
+          </div>
         </div>
       </section>
     </main>

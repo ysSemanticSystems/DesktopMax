@@ -35,28 +35,20 @@ pub struct PromptBundle {
     pub system_prompt: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 struct PromptManifest {
     modes: Vec<ModeEntry>,
-    tool_supplements: Option<ToolSupplements>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 struct ModeEntry {
     id: String,
     name: String,
     description: String,
     system_prompt: String,
-    desktop_variant: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-struct ToolSupplements {
-    glob: Option<String>,
-    grep: Option<String>,
-    deferred: Option<String>,
-}
-
+#[derive(Clone)]
 pub struct PromptRegistry {
     root: PathBuf,
     manifest: PromptManifest,
@@ -98,28 +90,43 @@ impl PromptRegistry {
             .find(|m| ModeId::from_str_id(&m.id) == Some(mode))
             .ok_or_else(|| crate::Error::Prompt(format!("unknown mode: {}", mode.as_str())))?;
 
-        let prompt_path = if mode == ModeId::Code {
-            entry
-                .desktop_variant
-                .as_ref()
-                .unwrap_or(&entry.system_prompt)
-        } else {
-            &entry.system_prompt
-        };
+        let prompt_path = &entry.system_prompt;
 
         let mut system_prompt = self.read_prompt_file(prompt_path)?;
         system_prompt = inject_context(&system_prompt, ctx);
 
         if mode == ModeId::Code {
-            if let Some(supplements) = &self.manifest.tool_supplements {
-                for supplement in [&supplements.glob, &supplements.grep, &supplements.deferred] {
-                    if let Some(path) = supplement {
-                        if let Ok(content) = self.read_prompt_file(path) {
-                            system_prompt.push_str("\n\n");
-                            system_prompt.push_str(&content);
-                        }
-                    }
-                }
+            if let Ok(tools) = self.read_prompt_file("desktopmax/tools.md") {
+                system_prompt.push_str("\n\n");
+                system_prompt.push_str(&tools);
+            }
+        }
+
+        Ok(PromptBundle {
+            mode,
+            name: entry.name.clone(),
+            description: entry.description.clone(),
+            system_prompt,
+        })
+    }
+
+    /// Lightweight injection for local models with small context windows.
+    pub fn build_compact(&self, mode: ModeId, ctx: &PromptContext) -> crate::Result<PromptBundle> {
+        let entry = self
+            .manifest
+            .modes
+            .iter()
+            .find(|m| ModeId::from_str_id(&m.id) == Some(mode))
+            .ok_or_else(|| crate::Error::Prompt(format!("unknown mode: {}", mode.as_str())))?;
+
+        let prompt_path = &entry.system_prompt;
+        let mut system_prompt = self.read_prompt_file(prompt_path)?;
+        system_prompt = inject_context_compact(&system_prompt, ctx);
+
+        if mode == ModeId::Code {
+            if let Ok(tools) = self.read_prompt_file("desktopmax/tools.md") {
+                system_prompt.push_str("\n\n");
+                system_prompt.push_str(&tools);
             }
         }
 
@@ -136,6 +143,10 @@ impl PromptRegistry {
         std::fs::read_to_string(&path).map_err(|e| {
             crate::Error::Prompt(format!("failed to read prompt {}: {e}", path.display()))
         })
+    }
+
+    pub fn clone_registry(&self) -> Self {
+        self.clone()
     }
 }
 
@@ -176,62 +187,47 @@ impl PromptContext {
 }
 
 fn discover_prompts_root() -> crate::Result<PathBuf> {
-    let candidates = [
-        PathBuf::from("prompts"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../prompts"),
-    ];
-    candidates
-        .into_iter()
-        .find(|p| p.join("manifest.toml").exists())
-        .ok_or_else(|| crate::Error::Prompt("could not find prompts/manifest.toml".into()))
+    if let Some(root) = crate::paths::prompts_root() {
+        return Ok(root);
+    }
+    PathBuf::from("prompts")
+        .canonicalize()
+        .map_err(|_| crate::Error::Prompt("could not find prompts/manifest.toml".into()))
 }
 
 fn inject_context(template: &str, ctx: &PromptContext) -> String {
+    inject_context_compact(template, ctx)
+}
+
+fn inject_context_compact(template: &str, ctx: &PromptContext) -> String {
     let mut result = template.to_string();
 
-    let git_repo = if ctx.is_git_repo { "yes" } else { "no" };
-    let email = ctx.user_email.as_deref().unwrap_or("");
-
-    for (needle, value) in [
-        ("[user's working directory]", ctx.working_directory.as_str()),
-        ("<project-dir>", ctx.working_directory.as_str()),
-        ("[platform]", ctx.platform.as_str()),
-        ("[shell]", ctx.shell.as_str()),
-        ("[os version]", ctx.os_version.as_str()),
-        ("[yes/no]", git_repo),
-        ("[email redacted]", email),
-    ] {
-        result = result.replace(needle, value);
-    }
-
     if let Some(skills) = &ctx.skills_summary {
-        result.push_str("\n\n<available_skills>\n");
-        result.push_str(skills);
-        result.push_str("\n</available_skills>");
+        if !skills.is_empty() {
+            result.push_str("\n\nAvailable slash commands: ");
+            result.push_str(skills);
+        }
     }
 
     if let Some(memory) = &ctx.memory_summary {
-        result.push_str("\n\n");
-        result.push_str(memory);
+        if !memory.is_empty() {
+            result.push_str("\n\n");
+            result.push_str(memory);
+        }
     }
 
     if let Some(knowledge) = &ctx.knowledge_summary {
-        result.push_str("\n\n");
-        result.push_str(knowledge);
+        if !knowledge.is_empty() {
+            result.push_str("\n\n");
+            result.push_str(knowledge);
+        }
     }
 
-    result.push_str("\n\n<env>\n");
-    result.push_str(&format!("Working directory: {}\n", ctx.working_directory));
+    result.push_str("\n\n");
     result.push_str(&format!(
-        "Is directory a git repo: {}\n",
-        if ctx.is_git_repo { "yes" } else { "no" }
+        "Environment: {} | Model: {} | Date: {}",
+        ctx.working_directory, ctx.model_name, ctx.current_date
     ));
-    result.push_str(&format!("Platform: {}\n", ctx.platform));
-    result.push_str(&format!("Shell: {}\n", ctx.shell));
-    result.push_str(&format!("OS Version: {}\n", ctx.os_version));
-    result.push_str(&format!("Model: {} ({})\n", ctx.model_name, ctx.model_id));
-    result.push_str(&format!("Today's date: {}\n", ctx.current_date));
-    result.push_str("</env>\n");
 
     result
 }

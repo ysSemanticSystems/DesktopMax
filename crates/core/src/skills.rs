@@ -30,6 +30,7 @@ struct SkillEntry {
     slash_command: Option<String>,
 }
 
+#[derive(Clone)]
 pub struct SkillRegistry {
     root: PathBuf,
     skills: HashMap<String, Skill>,
@@ -162,6 +163,21 @@ impl SkillRegistry {
             .join("\n")
     }
 
+    /// One-line slash command list for compact/local prompts.
+    pub fn summary_compact_for_prompt(&self) -> String {
+        self.list()
+            .iter()
+            .filter(|s| s.user_invocable)
+            .take(12)
+            .map(|s| {
+                s.slash_command
+                    .clone()
+                    .unwrap_or_else(|| format!("/{}", s.id))
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
     pub fn expand_skill_prompt(&self, skill_id: &str, user_request: &str) -> crate::Result<String> {
         let skill = self
             .skills
@@ -173,17 +189,19 @@ impl SkillRegistry {
             skill.content, user_request
         ))
     }
+
+    pub fn clone_registry(&self) -> Self {
+        self.clone()
+    }
 }
 
 fn discover_skills_root() -> crate::Result<PathBuf> {
-    let candidates = [
-        PathBuf::from("skills"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../skills"),
-    ];
-    candidates
-        .into_iter()
-        .find(|p| p.join("manifest.toml").exists())
-        .ok_or_else(|| crate::Error::Skill("could not find skills/manifest.toml".into()))
+    if let Some(root) = crate::paths::skills_root() {
+        return Ok(root);
+    }
+    PathBuf::from("skills")
+        .canonicalize()
+        .map_err(|_| crate::Error::Skill("could not find skills/manifest.toml".into()))
 }
 
 fn parse_frontmatter(content: &str) -> (Option<String>, Option<String>) {
