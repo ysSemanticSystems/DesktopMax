@@ -663,6 +663,7 @@ pub async fn get_context_budget(
         segments.push(ContextBudgetSegment {
             label: "System prompt".into(),
             tokens: estimate_tokens(&system),
+            is_estimate: true,
         });
     }
 
@@ -670,28 +671,53 @@ pub async fn get_context_budget(
         segments.push(ContextBudgetSegment {
             label: "Memory".into(),
             tokens: estimate_tokens(mem),
+            is_estimate: true,
         });
     }
     if let Some(know) = &state.session.knowledge_context {
         segments.push(ContextBudgetSegment {
             label: "Knowledge".into(),
             tokens: estimate_tokens(know),
+            is_estimate: true,
         });
     }
 
-    let history_text: String = state
-        .session
-        .messages
-        .iter()
-        .map(|m| m.text())
-        .collect::<Vec<_>>()
-        .join("\n");
+    let (history_tokens, history_is_estimate) = history_budget_tokens(&state.session.messages);
     segments.push(ContextBudgetSegment {
         label: "History".into(),
-        tokens: estimate_tokens(&history_text),
+        tokens: history_tokens,
+        is_estimate: history_is_estimate,
     });
 
     Ok(ContextBudget::from_segments(segments, model_limit))
+}
+
+fn history_budget_tokens(messages: &[desktopmax_core::messages::Message]) -> (u32, bool) {
+    use desktopmax_core::messages::Role;
+
+    if messages.is_empty() {
+        return (0, true);
+    }
+    let mut total = 0u32;
+    let mut all_measured = true;
+    for msg in messages {
+        match (msg.token_in, msg.token_out) {
+            (Some(ti), Some(to)) => {
+                total = total.saturating_add(ti).saturating_add(to);
+            }
+            (_, Some(to)) if msg.role == Role::Assistant => {
+                total = total.saturating_add(to);
+            }
+            (Some(ti), None) if msg.role == Role::Assistant => {
+                total = total.saturating_add(ti);
+            }
+            _ => {
+                all_measured = false;
+                total = total.saturating_add(estimate_tokens(&msg.text()));
+            }
+        }
+    }
+    (total, !all_measured)
 }
 
 #[tauri::command]

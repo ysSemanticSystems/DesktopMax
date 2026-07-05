@@ -82,6 +82,8 @@ impl Session {
         self.messages.push(Message {
             role: Role::User,
             content: results,
+            token_in: None,
+            token_out: None,
         });
     }
 

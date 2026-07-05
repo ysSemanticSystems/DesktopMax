@@ -207,7 +207,14 @@ pub async fn send_message(
                         None
                     };
                     match conv_rt
-                        .persist_message(cid, msg, model, Some(provider_label.as_str()), None, None)
+                        .persist_message(
+                            cid,
+                            msg,
+                            model,
+                            Some(provider_label.as_str()),
+                            msg.token_in.map(i64::from),
+                            msg.token_out.map(i64::from),
+                        )
                         .await
                     {
                         Ok(message_id) => {

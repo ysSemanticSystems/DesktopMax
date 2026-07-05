@@ -1,4 +1,8 @@
-/// Heuristic token estimate (chars / 4) — no tiktoken dependency.
+/// Rough token estimate for pre-send budgeting only (`chars / 4`).
+///
+/// Known biases: undercounts code (symbols/punctuation), CJK (often ~1–2 chars per token),
+/// and any non-Latin scripts; overcounts may occur for whitespace-heavy prose. Prefer
+/// provider-reported `usage` for persisted `token_in` / `token_out` when available.
 pub fn estimate_tokens(text: &str) -> u32 {
     let chars = text.chars().count() as u32;
     (chars / 4).max(if text.is_empty() { 0 } else { 1 })
@@ -8,6 +12,13 @@ pub fn estimate_tokens(text: &str) -> u32 {
 pub struct ContextBudgetSegment {
     pub label: String,
     pub tokens: u32,
+    /// `true` when `tokens` comes from `estimate_tokens` rather than provider usage.
+    #[serde(default = "default_is_estimate")]
+    pub is_estimate: bool,
+}
+
+fn default_is_estimate() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -47,10 +58,12 @@ mod tests {
             ContextBudgetSegment {
                 label: "System prompt".into(),
                 tokens: estimate_tokens(&system),
+                is_estimate: true,
             },
             ContextBudgetSegment {
                 label: "History".into(),
                 tokens: estimate_tokens(&history),
+                is_estimate: true,
             },
         ];
         let budget = ContextBudget::from_segments(segments, 200_000);

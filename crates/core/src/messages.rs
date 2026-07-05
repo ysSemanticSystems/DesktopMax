@@ -14,6 +14,10 @@ pub enum Role {
 pub struct Message {
     pub role: Role,
     pub content: Vec<ContentBlock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_in: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_out: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,6 +58,8 @@ impl Message {
         Self {
             role: Role::User,
             content: vec![ContentBlock::Text { text: text.into() }],
+            token_in: None,
+            token_out: None,
         }
     }
 
@@ -61,6 +67,8 @@ impl Message {
         Self {
             role: Role::Assistant,
             content: vec![ContentBlock::Text { text: text.into() }],
+            token_in: None,
+            token_out: None,
         }
     }
 
@@ -68,6 +76,8 @@ impl Message {
         Self {
             role: Role::System,
             content: vec![ContentBlock::Text { text: text.into() }],
+            token_in: None,
+            token_out: None,
         }
     }
 

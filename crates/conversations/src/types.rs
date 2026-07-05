@@ -48,6 +48,8 @@ impl MessageRecord {
         Message {
             role: self.role,
             content: self.content.clone(),
+            token_in: self.token_in.map(|v| v as u32),
+            token_out: self.token_out.map(|v| v as u32),
         }
     }
 

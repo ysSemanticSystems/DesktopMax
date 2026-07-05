@@ -24,14 +24,17 @@ export async function refreshContextBudget() {
     for (const seg of budget.segments) {
       if (seg.tokens === 0) continue;
       const pct = (seg.tokens / budget.model_context_limit) * 100;
+      const prefix = seg.is_estimate === false ? "" : "~";
       const el = document.createElement("div");
       el.className = `budget-segment ${BUDGET_COLORS[seg.label] || "history"}`;
       el.style.width = `${Math.max(pct, 0.5)}%`;
-      el.title = `${seg.label}: ~${seg.tokens.toLocaleString()} tokens`;
+      el.title = `${seg.label}: ${prefix}${seg.tokens.toLocaleString()} tokens${seg.is_estimate === false ? " (measured)" : " (estimated)"}`;
       bar.appendChild(el);
     }
+    const anyEstimate = budget.segments.some((s) => s.is_estimate !== false);
+    const totalPrefix = anyEstimate ? "~" : "";
     const pct = budget.percent_used.toFixed(1);
-    label.textContent = `~${budget.total_tokens.toLocaleString()} / ${budget.model_context_limit.toLocaleString()} tokens (${pct}%)`;
+    label.textContent = `${totalPrefix}${budget.total_tokens.toLocaleString()} / ${budget.model_context_limit.toLocaleString()} tokens (${pct}%)`;
     label.classList.toggle("warn", budget.percent_used > 90);
   } catch (e) {
     wrap.classList.add("hidden");

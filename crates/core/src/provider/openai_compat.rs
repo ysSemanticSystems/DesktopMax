@@ -248,6 +248,8 @@ impl LlmProvider for OpenAiCompatibleProvider {
         tokio::spawn(async move {
             let mut buffer = String::new();
             let mut text = String::new();
+            let mut stream_input_tokens: Option<u32> = None;
+            let mut stream_output_tokens: Option<u32> = None;
 
             let mut stream = std::pin::pin!(byte_stream);
             while let Some(chunk) = stream.next().await {
@@ -271,10 +273,21 @@ impl LlmProvider for OpenAiCompatibleProvider {
                             message: Message::assistant_text(text.clone()),
                             stop_reason: Some("stop".into()),
                             model: model.clone(),
-                            input_tokens: None,
-                            output_tokens: None,
+                            input_tokens: stream_input_tokens,
+                            output_tokens: stream_output_tokens,
                         }));
                         return;
+                    }
+                    if let Ok(value) = serde_json::from_str::<Value>(data) {
+                        if let Some(usage) = value.get("usage") {
+                            if let Some(v) = usage.get("prompt_tokens").and_then(|v| v.as_u64()) {
+                                stream_input_tokens = Some(v as u32);
+                            }
+                            if let Some(v) = usage.get("completion_tokens").and_then(|v| v.as_u64())
+                            {
+                                stream_output_tokens = Some(v as u32);
+                            }
+                        }
                     }
                     if let Some(delta) = extract_stream_delta(data) {
                         text.push_str(&delta);
@@ -292,8 +305,8 @@ impl LlmProvider for OpenAiCompatibleProvider {
                     message: Message::assistant_text(text.clone()),
                     stop_reason: Some("stop".into()),
                     model: model.clone(),
-                    input_tokens: None,
-                    output_tokens: None,
+                    input_tokens: stream_input_tokens,
+                    output_tokens: stream_output_tokens,
                 }));
             }
         });

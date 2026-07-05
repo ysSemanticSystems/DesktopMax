@@ -103,7 +103,7 @@ export DESKTOPMAX_CONVERSATIONS_ENCRYPT=true
 
 ### Context budget
 
-`get_context_budget` Tauri command returns stacked token estimates (system, memory, knowledge, history) via `desktopmax_core::estimate_tokens`.
+`get_context_budget` Tauri command returns stacked token counts (system, memory, knowledge, history). Segments include `is_estimate`: provider-reported usage from persisted messages when available; otherwise `estimate_tokens` (chars/4 heuristic). The UI prefixes `~` on estimated segments.
 
 ### Streaming controls
 

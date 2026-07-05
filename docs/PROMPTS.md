@@ -22,7 +22,7 @@ export DESKTOPMAX_PROMPTS_DB=/path/to/prompts.db
 
 - **`desktopmax-prompts-store`** — SQLite store, FTS search, vendored import, variable substitution, diff
 - **`desktopmax-core`** — no dependency on prompts_store; `Session.custom_system_prompt` cache only
-- **`desktopmax-app`** — `PromptStoreRuntime::resolve_for_session()` at composition root
+- **`desktopmax-app`** — `PromptStoreRuntime::resolve_for_session()` at composition root; Tauri handlers live under `crates/app/src/commands/` (`chat`, `conversations`, `prompts`, `settings`, …); `main.rs` is wiring + `generate_handler!` only.
 
 `PromptRegistry` still loads runtime bundles from `prompts/manifest.toml`. The prompt library is the **editorial source of truth** for user overrides.
 

@@ -176,9 +176,13 @@ impl LlmProvider for AnthropicProvider {
             let mut final_message = Message {
                 role: Role::Assistant,
                 content: vec![],
+                token_in: None,
+                token_out: None,
             };
             let mut model = String::new();
             let mut stop_reason = None;
+            let mut stream_input_tokens: Option<u32> = None;
+            let mut stream_output_tokens: Option<u32> = None;
 
             let mut stream = std::pin::pin!(byte_stream);
             while let Some(chunk) = stream.next().await {
@@ -209,6 +213,12 @@ impl LlmProvider for AnthropicProvider {
                                         event.pointer("/message/model").and_then(|v| v.as_str())
                                     {
                                         model = m.to_string();
+                                    }
+                                    if let Some(input) = event
+                                        .pointer("/message/usage/input_tokens")
+                                        .and_then(|v| v.as_u64())
+                                    {
+                                        stream_input_tokens = Some(input as u32);
                                     }
                                 }
                                 Some("content_block_start") => {
@@ -277,6 +287,12 @@ impl LlmProvider for AnthropicProvider {
                                         .pointer("/delta/stop_reason")
                                         .and_then(|v| v.as_str())
                                         .map(str::to_string);
+                                    if let Some(output) = event
+                                        .pointer("/usage/output_tokens")
+                                        .and_then(|v| v.as_u64())
+                                    {
+                                        stream_output_tokens = Some(output as u32);
+                                    }
                                 }
                                 Some("message_stop") => {
                                     if !text.is_empty() {
@@ -288,8 +304,8 @@ impl LlmProvider for AnthropicProvider {
                                         message: final_message.clone(),
                                         stop_reason: stop_reason.clone(),
                                         model: model.clone(),
-                                        input_tokens: None,
-                                        output_tokens: None,
+                                        input_tokens: stream_input_tokens,
+                                        output_tokens: stream_output_tokens,
                                     }));
                                 }
                                 _ => {}
@@ -381,6 +397,8 @@ fn parse_anthropic_message(blocks: &[AnthropicContentBlock]) -> Message {
     Message {
         role: Role::Assistant,
         content,
+        token_in: None,
+        token_out: None,
     }
 }
 

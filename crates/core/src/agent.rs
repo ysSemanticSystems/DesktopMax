@@ -116,8 +116,10 @@ impl Agent {
             }
 
             let response = self.complete_turn(session).await?;
-            let tool_uses: Vec<_> = response
-                .message
+            let mut assistant_message = response.message.clone();
+            assistant_message.token_in = response.input_tokens;
+            assistant_message.token_out = response.output_tokens;
+            let tool_uses: Vec<_> = assistant_message
                 .content
                 .iter()
                 .filter_map(|block| match block {
@@ -128,13 +130,13 @@ impl Agent {
                 })
                 .collect();
 
-            if !response.message.text().is_empty() {
+            if !assistant_message.text().is_empty() {
                 events.push(AgentEvent::TurnComplete {
-                    message: response.message.clone(),
+                    message: assistant_message.clone(),
                 });
             }
 
-            session.push_assistant(response.message);
+            session.push_assistant(assistant_message);
 
             if tool_uses.is_empty() {
                 break;
@@ -193,6 +195,8 @@ impl Agent {
             let mut final_message = Message {
                 role: Role::Assistant,
                 content: vec![],
+                token_in: None,
+                token_out: None,
             };
             let mut text = String::new();
             let mut current_tool: Option<(String, String)> = None;
@@ -242,6 +246,8 @@ impl Agent {
                     }
                     StreamChunk::Done(done) => {
                         final_message = done.message;
+                        final_message.token_in = done.input_tokens;
+                        final_message.token_out = done.output_tokens;
                         if !text.is_empty()
                             && !final_message
                                 .content
