@@ -332,6 +332,20 @@ pub async fn conversation_set_active_branch(
             .record_preference_candidate(conv_id, parent_id, chosen, &rejected)
             .await
             .map_err(|e| e.to_string())?;
+        let pair_ids = conv_rt
+            .store()
+            .materialize_preference_pairs(conv_id, parent_id, chosen, &rejected, "side_by_side")
+            .await
+            .map_err(|e| e.to_string())?;
+        for pair_id in pair_ids {
+            conv_rt
+                .events()
+                .emit(ConversationEvent::PreferencePairCreated {
+                    pair_id,
+                    conversation_id: conv_id,
+                    source: "side_by_side".into(),
+                });
+        }
         conv_rt
             .events()
             .emit(ConversationEvent::PreferenceCandidateRecorded {

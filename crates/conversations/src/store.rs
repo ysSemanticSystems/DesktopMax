@@ -10,10 +10,17 @@ use crate::crypto::{CryptoContext, CryptoMetaRow};
 use crate::embedding::{blob_to_vec, cosine_similarity, vec_to_blob};
 use crate::error::{ConversationsError, Result};
 use crate::export::export_conversation;
+use crate::feedback::{
+    dpo_line, format_message_chain_prompt, is_negative_feedback, is_positive_feedback, kto_line,
+    merge_label_counts, rating_to_kto_label, sft_line,
+};
 use crate::types::{
     AppendMessageInput, ConversationRecord, ConversationWithPath, ConversationsSettings,
-    CreateConversationInput, ExportFormat, ForkMessageInput, ForkPoint, ForkSibling, MessageRecord,
-    SearchHit, SemanticSearchHit, UpdateConversationMetaInput,
+    CreateConversationInput, ExportFormat, FeedbackAnalytics, FeedbackExportFormat,
+    FeedbackLabelCounts, FeedbackLabels, FeedbackRecord, FeedbackTargetKind, ForkMessageInput,
+    ForkPoint, ForkSibling, MessageRecord, ModelFeedbackStats, PreferencePairRecord,
+    PromptFeedbackStats, RecordFeedbackInput, SearchHit, SemanticSearchHit,
+    UpdateConversationMetaInput,
 };
 
 pub struct ConversationStore {
@@ -101,6 +108,7 @@ impl ConversationStore {
                 include_str!("../migrations/sqlite/004_preference_candidate.sql"),
                 4,
             ),
+            (include_str!("../migrations/sqlite/005_feedback.sql"), 5),
         ];
 
         for (sql, version) in migrations {
@@ -597,6 +605,421 @@ impl ConversationStore {
         )))
     }
 
+    /// Create DPO `preference_pair` rows for each rejected sibling.
+    pub async fn materialize_preference_pairs(
+        &self,
+        conversation_id: Uuid,
+        parent_id: Uuid,
+        chosen_message_id: Uuid,
+        rejected_message_ids: &[Uuid],
+        source: &str,
+    ) -> Result<Vec<Uuid>> {
+        let prompt = self.build_dpo_prompt(parent_id).await?;
+        let mut ids = Vec::with_capacity(rejected_message_ids.len());
+        for rejected in rejected_message_ids {
+            let id = Uuid::new_v4();
+            sqlx::query(
+                r#"
+                INSERT INTO preference_pair (
+                    id, conversation_id, prompt, chosen_message_id,
+                    rejected_message_id, source, created_at
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'))
+                "#,
+            )
+            .bind(id.to_string())
+            .bind(conversation_id.to_string())
+            .bind(&prompt)
+            .bind(chosen_message_id.to_string())
+            .bind(rejected.to_string())
+            .bind(source)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| self.db_err(e))?;
+            ids.push(id);
+        }
+        Ok(ids)
+    }
+
+    async fn build_dpo_prompt(&self, through_message_id: Uuid) -> Result<String> {
+        let chain = self.message_chain_to_root(through_message_id).await?;
+        let pairs: Vec<(Role, String)> = chain
+            .iter()
+            .map(|m| (m.role, m.searchable_text()))
+            .collect();
+        Ok(format_message_chain_prompt(&pairs))
+    }
+
+    async fn message_chain_to_root(&self, tip_id: Uuid) -> Result<Vec<MessageRecord>> {
+        let mut chain = Vec::new();
+        let mut current = self.get_message(tip_id).await?;
+        loop {
+            chain.push(current.clone());
+            match current.parent_id {
+                None => break,
+                Some(pid) => current = self.get_message(pid).await?,
+            }
+        }
+        chain.reverse();
+        Ok(chain)
+    }
+
+    pub async fn record_feedback(&self, input: &RecordFeedbackInput) -> Result<FeedbackRecord> {
+        if input.target_kind == FeedbackTargetKind::Message && input.message_id.is_none() {
+            return Err(ConversationsError::Other(anyhow::anyhow!(
+                "message feedback requires message_id"
+            )));
+        }
+        let id = Uuid::new_v4();
+        let labels_json = serde_json::to_string(&input.labels)
+            .map_err(|e| ConversationsError::Other(e.into()))?;
+        let now = Utc::now().to_rfc3339();
+
+        if input.target_kind == FeedbackTargetKind::Message {
+            if let Some(mid) = input.message_id {
+                if let Some(existing) = self.get_feedback_for_message(mid).await? {
+                    sqlx::query(
+                        r#"
+                        UPDATE feedback SET
+                            rating = ?1, labels = ?2, comment = ?3,
+                            model = ?4, provider = ?5, prompt_version_id = ?6,
+                            updated_at = ?7
+                        WHERE id = ?8
+                        "#,
+                    )
+                    .bind(input.rating)
+                    .bind(&labels_json)
+                    .bind(&input.comment)
+                    .bind(&input.model)
+                    .bind(&input.provider)
+                    .bind(input.prompt_version_id.map(|u| u.to_string()))
+                    .bind(&now)
+                    .bind(existing.id.to_string())
+                    .execute(&self.pool)
+                    .await
+                    .map_err(|e| self.db_err(e))?;
+                    return self.get_feedback_by_id(existing.id).await;
+                }
+            }
+        } else if input.target_kind == FeedbackTargetKind::Conversation {
+            if let Some(existing) = self
+                .get_feedback_for_conversation(input.conversation_id)
+                .await?
+            {
+                sqlx::query(
+                    r#"
+                    UPDATE feedback SET
+                        rating = ?1, labels = ?2, comment = ?3,
+                        model = ?4, provider = ?5, prompt_version_id = ?6,
+                        updated_at = ?7
+                    WHERE id = ?8
+                    "#,
+                )
+                .bind(input.rating)
+                .bind(&labels_json)
+                .bind(&input.comment)
+                .bind(&input.model)
+                .bind(&input.provider)
+                .bind(input.prompt_version_id.map(|u| u.to_string()))
+                .bind(&now)
+                .bind(existing.id.to_string())
+                .execute(&self.pool)
+                .await
+                .map_err(|e| self.db_err(e))?;
+                return self.get_feedback_by_id(existing.id).await;
+            }
+        }
+
+        sqlx::query(
+            r#"
+            INSERT INTO feedback (
+                id, target_kind, message_id, conversation_id, rating, labels,
+                comment, model, provider, prompt_version_id, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)
+            "#,
+        )
+        .bind(id.to_string())
+        .bind(input.target_kind.as_str())
+        .bind(input.message_id.map(|u| u.to_string()))
+        .bind(input.conversation_id.to_string())
+        .bind(input.rating)
+        .bind(&labels_json)
+        .bind(&input.comment)
+        .bind(&input.model)
+        .bind(&input.provider)
+        .bind(input.prompt_version_id.map(|u| u.to_string()))
+        .bind(&now)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| self.db_err(e))?;
+
+        self.get_feedback_by_id(id).await
+    }
+
+    pub async fn get_feedback_for_message(
+        &self,
+        message_id: Uuid,
+    ) -> Result<Option<FeedbackRecord>> {
+        let row = sqlx::query(
+            r#"
+            SELECT id, target_kind, message_id, conversation_id, rating, labels,
+                   comment, model, provider, prompt_version_id, created_at, updated_at
+            FROM feedback
+            WHERE target_kind = 'message' AND message_id = ?1
+            "#,
+        )
+        .bind(message_id.to_string())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| self.db_err(e))?;
+        row.as_ref().map(row_to_feedback).transpose()
+    }
+
+    pub async fn get_feedback_for_conversation(
+        &self,
+        conversation_id: Uuid,
+    ) -> Result<Option<FeedbackRecord>> {
+        let row = sqlx::query(
+            r#"
+            SELECT id, target_kind, message_id, conversation_id, rating, labels,
+                   comment, model, provider, prompt_version_id, created_at, updated_at
+            FROM feedback
+            WHERE target_kind = 'conversation' AND conversation_id = ?1
+            "#,
+        )
+        .bind(conversation_id.to_string())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| self.db_err(e))?;
+        row.as_ref().map(row_to_feedback).transpose()
+    }
+
+    async fn get_feedback_by_id(&self, id: Uuid) -> Result<FeedbackRecord> {
+        let row = sqlx::query(
+            r#"
+            SELECT id, target_kind, message_id, conversation_id, rating, labels,
+                   comment, model, provider, prompt_version_id, created_at, updated_at
+            FROM feedback WHERE id = ?1
+            "#,
+        )
+        .bind(id.to_string())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| self.db_err(e))?
+        .ok_or_else(|| ConversationsError::Other(anyhow::anyhow!("feedback {id} not found")))?;
+        row_to_feedback(&row)
+    }
+
+    pub async fn list_preference_pairs(&self, limit: i64) -> Result<Vec<PreferencePairRecord>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, conversation_id, prompt, chosen_message_id,
+                   rejected_message_id, source, created_at
+            FROM preference_pair
+            ORDER BY created_at DESC
+            LIMIT ?1
+            "#,
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| self.db_err(e))?;
+        rows.iter().map(row_to_preference_pair).collect()
+    }
+
+    pub async fn export_feedback(&self, format: FeedbackExportFormat) -> Result<String> {
+        match format {
+            FeedbackExportFormat::Kto => self.export_kto_jsonl().await,
+            FeedbackExportFormat::Dpo => self.export_dpo_jsonl().await,
+            FeedbackExportFormat::Sft => self.export_sft_jsonl().await,
+        }
+    }
+
+    async fn export_kto_jsonl(&self) -> Result<String> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, target_kind, message_id, conversation_id, rating, labels,
+                   comment, model, provider, prompt_version_id, created_at, updated_at
+            FROM feedback
+            WHERE target_kind = 'message' AND rating IS NOT NULL
+            ORDER BY created_at ASC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| self.db_err(e))?;
+
+        let mut lines = Vec::new();
+        for row in &rows {
+            let fb = row_to_feedback(row)?;
+            let Some(rating) = fb.rating else { continue };
+            let Some(label) = rating_to_kto_label(rating) else {
+                continue;
+            };
+            let message_id = fb.message_id.ok_or_else(|| {
+                ConversationsError::Other(anyhow::anyhow!("KTO row missing message_id"))
+            })?;
+            let msg = self.get_message(message_id).await?;
+            if msg.role != Role::Assistant {
+                continue;
+            }
+            let parent_id = msg.parent_id.ok_or_else(|| {
+                ConversationsError::Other(anyhow::anyhow!(
+                    "assistant message {message_id} has no parent for KTO export"
+                ))
+            })?;
+            let prompt = self.build_dpo_prompt(parent_id).await?;
+            let completion = msg.searchable_text();
+            lines.push(kto_line(&prompt, &completion, label)?);
+        }
+        Ok(lines.join("\n"))
+    }
+
+    async fn export_dpo_jsonl(&self) -> Result<String> {
+        let pairs = self.list_preference_pairs(10_000).await?;
+        let mut lines = Vec::with_capacity(pairs.len());
+        for pair in pairs {
+            let chosen = self.get_message(pair.chosen_message_id).await?;
+            let rejected = self.get_message(pair.rejected_message_id).await?;
+            lines.push(dpo_line(
+                &pair.prompt,
+                &chosen.searchable_text(),
+                &rejected.searchable_text(),
+            )?);
+        }
+        Ok(lines.join("\n"))
+    }
+
+    async fn export_sft_jsonl(&self) -> Result<String> {
+        let conv_rows = sqlx::query(
+            r#"
+            SELECT conversation_id FROM feedback
+            WHERE target_kind = 'conversation' AND rating IS NOT NULL AND rating >= 4
+            UNION
+            SELECT DISTINCT conversation_id FROM feedback
+            WHERE target_kind = 'message' AND rating IS NOT NULL AND rating >= 4
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| self.db_err(e))?;
+
+        let mut lines = Vec::new();
+        for row in conv_rows {
+            let conv_id = Uuid::parse_str(row.get::<String, _>("conversation_id").as_str())
+                .map_err(|e| ConversationsError::Other(e.into()))?;
+            let loaded = self.get_with_active_path(conv_id).await?;
+            let messages: Vec<(Role, String)> = loaded
+                .messages
+                .iter()
+                .map(|m| (m.role, m.searchable_text()))
+                .collect();
+            if messages.is_empty() {
+                continue;
+            }
+            lines.push(sft_line(&messages)?);
+        }
+        Ok(lines.join("\n"))
+    }
+
+    pub async fn feedback_analytics(&self) -> Result<FeedbackAnalytics> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, target_kind, message_id, conversation_id, rating, labels,
+                   comment, model, provider, prompt_version_id, created_at, updated_at
+            FROM feedback
+            ORDER BY created_at DESC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| self.db_err(e))?;
+
+        let mut total = 0i64;
+        let mut positive = 0i64;
+        let mut negative = 0i64;
+        let mut label_counts = FeedbackLabelCounts::default();
+        let mut by_model: std::collections::HashMap<String, (Option<String>, i64, i64, i64)> =
+            std::collections::HashMap::new();
+        let mut by_prompt: std::collections::HashMap<Uuid, (i64, i64, i64)> =
+            std::collections::HashMap::new();
+
+        for row in &rows {
+            let fb = row_to_feedback(row)?;
+            total += 1;
+            if is_positive_feedback(&fb) {
+                positive += 1;
+            }
+            if is_negative_feedback(&fb) {
+                negative += 1;
+            }
+            merge_label_counts(&mut label_counts, &fb.labels);
+
+            if let Some(model) = &fb.model {
+                let entry = by_model
+                    .entry(model.clone())
+                    .or_insert((fb.provider.clone(), 0, 0, 0));
+                entry.1 += 1;
+                if is_positive_feedback(&fb) {
+                    entry.2 += 1;
+                }
+                if is_negative_feedback(&fb) {
+                    entry.3 += 1;
+                }
+            }
+
+            if let Some(pid) = fb.prompt_version_id {
+                let entry = by_prompt.entry(pid).or_insert((0, 0, 0));
+                entry.0 += 1;
+                if is_positive_feedback(&fb) {
+                    entry.1 += 1;
+                }
+                if is_negative_feedback(&fb) {
+                    entry.2 += 1;
+                }
+            }
+        }
+
+        let by_model = by_model
+            .into_iter()
+            .map(|(model, (provider, tot, pos, neg))| ModelFeedbackStats {
+                model,
+                provider,
+                total: tot,
+                positive: pos,
+                negative: neg,
+                win_rate: if tot > 0 {
+                    pos as f32 / tot as f32
+                } else {
+                    0.0
+                },
+            })
+            .collect();
+
+        let by_prompt_version = by_prompt
+            .into_iter()
+            .map(|(prompt_version_id, (tot, pos, neg))| PromptFeedbackStats {
+                prompt_version_id,
+                total: tot,
+                positive: pos,
+                negative: neg,
+                win_rate: if tot > 0 {
+                    pos as f32 / tot as f32
+                } else {
+                    0.0
+                },
+            })
+            .collect();
+
+        Ok(FeedbackAnalytics {
+            total_feedback: total,
+            positive_count: positive,
+            negative_count: negative,
+            by_model,
+            by_prompt_version,
+            label_counts,
+        })
+    }
+
     pub async fn list_fork_points(&self, conversation_id: Uuid) -> Result<Vec<ForkPoint>> {
         let path = self.active_path(conversation_id).await?;
         let mut forks = Vec::new();
@@ -998,6 +1421,47 @@ fn opt_uuid(s: Option<String>) -> Result<Option<Uuid>> {
     }
 }
 
+fn row_to_feedback(row: &sqlx::sqlite::SqliteRow) -> Result<FeedbackRecord> {
+    let kind_str: String = row.get("target_kind");
+    let target_kind = FeedbackTargetKind::from_str_id(&kind_str).ok_or_else(|| {
+        ConversationsError::Other(anyhow::anyhow!("unknown feedback target_kind: {kind_str}"))
+    })?;
+    let labels_str: String = row.get("labels");
+    let labels: FeedbackLabels = serde_json::from_str(&labels_str).unwrap_or_default();
+    Ok(FeedbackRecord {
+        id: Uuid::parse_str(row.get::<String, _>("id").as_str())
+            .map_err(|e| ConversationsError::Other(e.into()))?,
+        target_kind,
+        message_id: opt_uuid(row.get("message_id"))?,
+        conversation_id: Uuid::parse_str(row.get::<String, _>("conversation_id").as_str())
+            .map_err(|e| ConversationsError::Other(e.into()))?,
+        rating: row.get("rating"),
+        labels,
+        comment: row.get("comment"),
+        model: row.get("model"),
+        provider: row.get("provider"),
+        prompt_version_id: opt_uuid(row.get("prompt_version_id"))?,
+        created_at: parse_dt(row.get::<String, _>("created_at").as_str())?,
+        updated_at: parse_dt(row.get::<String, _>("updated_at").as_str())?,
+    })
+}
+
+fn row_to_preference_pair(row: &sqlx::sqlite::SqliteRow) -> Result<PreferencePairRecord> {
+    Ok(PreferencePairRecord {
+        id: Uuid::parse_str(row.get::<String, _>("id").as_str())
+            .map_err(|e| ConversationsError::Other(e.into()))?,
+        conversation_id: Uuid::parse_str(row.get::<String, _>("conversation_id").as_str())
+            .map_err(|e| ConversationsError::Other(e.into()))?,
+        prompt: row.get("prompt"),
+        chosen_message_id: Uuid::parse_str(row.get::<String, _>("chosen_message_id").as_str())
+            .map_err(|e| ConversationsError::Other(e.into()))?,
+        rejected_message_id: Uuid::parse_str(row.get::<String, _>("rejected_message_id").as_str())
+            .map_err(|e| ConversationsError::Other(e.into()))?,
+        source: row.get("source"),
+        created_at: parse_dt(row.get::<String, _>("created_at").as_str())?,
+    })
+}
+
 fn row_to_conversation(row: &sqlx::sqlite::SqliteRow) -> Result<ConversationRecord> {
     Ok(ConversationRecord {
         id: Uuid::parse_str(row.get::<String, _>("id").as_str())
@@ -1304,5 +1768,139 @@ mod tests {
         // FTS disabled under encryption
         let hits = store2.search("classified", 10).await.unwrap();
         assert!(hits.is_empty());
+    }
+
+    #[tokio::test]
+    async fn feedback_and_export_fixtures() {
+        use crate::feedback::{validate_dpo_line, validate_kto_line, validate_sft_line};
+        use crate::types::{
+            FeedbackExportFormat, FeedbackLabels, FeedbackTargetKind, RecordFeedbackInput,
+        };
+
+        let dir = TempDir::new().unwrap();
+        let settings = ConversationsSettings {
+            enabled: true,
+            database_path: dir.path().join("feedback.db").display().to_string(),
+            encrypt_content: false,
+        };
+        let store = ConversationStore::connect(&settings).await.unwrap();
+        let conv = store
+            .create_conversation(&CreateConversationInput {
+                title: Some("Feedback test".into()),
+                project_id: None,
+                mode: "chat".into(),
+                system_prompt_version_id: None,
+            })
+            .await
+            .unwrap();
+        let user = store
+            .append_message(&AppendMessageInput {
+                conversation_id: conv.id,
+                role: Role::User,
+                content: vec![ContentBlock::Text {
+                    text: "Explain Rust".into(),
+                }],
+                parent_id: None,
+                model: None,
+                provider: None,
+                prompt_version_id: None,
+                token_in: None,
+                token_out: None,
+            })
+            .await
+            .unwrap();
+        let assistant = store
+            .append_message(&AppendMessageInput {
+                conversation_id: conv.id,
+                role: Role::Assistant,
+                content: vec![ContentBlock::Text {
+                    text: "Rust is a systems language.".into(),
+                }],
+                parent_id: Some(user.id),
+                model: Some("claude-test".into()),
+                provider: Some("anthropic".into()),
+                prompt_version_id: None,
+                token_in: None,
+                token_out: None,
+            })
+            .await
+            .unwrap();
+        let alt = store
+            .fork_message(&ForkMessageInput {
+                source_message_id: assistant.id,
+                role: Role::Assistant,
+                content: vec![ContentBlock::Text {
+                    text: "Rust emphasizes safety.".into(),
+                }],
+                model: None,
+                provider: None,
+            })
+            .await
+            .unwrap();
+
+        store
+            .record_feedback(&RecordFeedbackInput {
+                target_kind: FeedbackTargetKind::Message,
+                message_id: Some(assistant.id),
+                conversation_id: conv.id,
+                rating: Some(5),
+                labels: FeedbackLabels {
+                    helpfulness: true,
+                    ..Default::default()
+                },
+                comment: None,
+                model: Some("claude-test".into()),
+                provider: Some("anthropic".into()),
+                prompt_version_id: None,
+            })
+            .await
+            .unwrap();
+
+        store
+            .materialize_preference_pairs(conv.id, user.id, assistant.id, &[alt.id], "regenerate")
+            .await
+            .unwrap();
+
+        let kto = store
+            .export_feedback(FeedbackExportFormat::Kto)
+            .await
+            .unwrap();
+        for line in kto.lines().filter(|l| !l.is_empty()) {
+            assert!(validate_kto_line(line));
+        }
+        let dpo = store
+            .export_feedback(FeedbackExportFormat::Dpo)
+            .await
+            .unwrap();
+        for line in dpo.lines().filter(|l| !l.is_empty()) {
+            assert!(validate_dpo_line(line));
+        }
+
+        store
+            .record_feedback(&RecordFeedbackInput {
+                target_kind: FeedbackTargetKind::Conversation,
+                message_id: None,
+                conversation_id: conv.id,
+                rating: Some(5),
+                labels: FeedbackLabels::default(),
+                comment: None,
+                model: None,
+                provider: None,
+                prompt_version_id: None,
+            })
+            .await
+            .unwrap();
+
+        let sft = store
+            .export_feedback(FeedbackExportFormat::Sft)
+            .await
+            .unwrap();
+        for line in sft.lines().filter(|l| !l.is_empty()) {
+            assert!(validate_sft_line(line));
+        }
+
+        let analytics = store.feedback_analytics().await.unwrap();
+        assert!(analytics.total_feedback >= 2);
+        assert!(analytics.positive_count >= 1);
     }
 }

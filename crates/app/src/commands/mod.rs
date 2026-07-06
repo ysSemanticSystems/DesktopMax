@@ -2,6 +2,7 @@
 
 pub mod chat;
 pub mod conversations;
+pub mod feedback;
 pub mod knowledge;
 pub mod memory;
 pub mod prompts;
@@ -15,6 +16,10 @@ pub use conversations::{
     conversation_remove_tag, conversation_search, conversation_semantic_search,
     conversation_set_active_branch, conversation_set_system_prompt, conversation_switch,
     conversation_update_meta, get_context_budget,
+};
+pub use feedback::{
+    feedback_analytics, feedback_export, feedback_get_conversation, feedback_get_message,
+    feedback_submit,
 };
 pub use knowledge::{
     knowledge_list_scopes, knowledge_list_sources, knowledge_set_scope,

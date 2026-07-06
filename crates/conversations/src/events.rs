@@ -27,6 +27,17 @@ pub enum ConversationEvent {
         rejected_message_ids: Vec<Uuid>,
         timestamp: chrono::DateTime<chrono::Utc>,
     },
+    FeedbackRecorded {
+        feedback_id: Uuid,
+        conversation_id: Uuid,
+        message_id: Option<Uuid>,
+        rating: Option<i32>,
+    },
+    PreferencePairCreated {
+        pair_id: Uuid,
+        conversation_id: Uuid,
+        source: String,
+    },
 }
 
 #[derive(Clone)]

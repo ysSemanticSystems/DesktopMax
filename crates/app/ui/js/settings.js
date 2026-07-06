@@ -3,6 +3,7 @@ import { $, $$ } from "./tauri.js";
 import { getSavedModelId, setSavedModelId } from "./state.js";
 import { toast } from "./utils.js";
 import { applyLocalDashboardAfterSave, refreshDashboard } from "./main.js";
+import { refreshFeedbackAnalytics } from "./feedback.js";
 
 async function loadModels(preferredId) {
   const select = $("#model-select");
@@ -156,4 +157,7 @@ export function initSettings() {
       toast(String(e), true);
     }
   });
+
+  $("#refresh-feedback-analytics")?.addEventListener("click", () => refreshFeedbackAnalytics());
+  refreshFeedbackAnalytics();
 }

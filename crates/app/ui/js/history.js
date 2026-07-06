@@ -169,6 +169,8 @@ export async function loadConversation(id) {
     refreshHistoryList();
     refreshContextBudget();
     refreshBranchBar();
+    const { initConversationRating } = await import("./feedback.js");
+    await initConversationRating(data.conversation.id);
   } catch (e) {
     toast(String(e), true);
   }

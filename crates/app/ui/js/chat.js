@@ -65,6 +65,10 @@ async function attachMessageControls(el, messageId, role) {
   bar.appendChild(branch);
   el.appendChild(bar);
   await refreshMessageBranchNav(messageId, branch);
+  if (role === "assistant") {
+    const { attachAssistantFeedback } = await import("./feedback.js");
+    attachAssistantFeedback(el, messageId);
+  }
 }
 
 async function refreshMessageBranchNav(messageId, branchEl) {

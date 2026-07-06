@@ -131,6 +131,7 @@ export DESKTOPMAX_CONVERSATIONS_ENCRYPT=true
 | `conversation_branches` | List fork points and sibling branches |
 | `get_context_budget` | Prompt composition token breakdown |
 | `stop_generation` | Cancel in-flight streaming |
+| `feedback_submit` / `feedback_get_*` / `feedback_analytics` | Phase 3 feedback (see [FEEDBACK.md](FEEDBACK.md)) |
 
 ## Active path
 
@@ -144,7 +145,7 @@ The visible transcript follows `active_child_id` links from the root message. Fo
 
 ### Preference capture (Phase 3 groundwork)
 
-When the user switches among assistant siblings (`conversation_set_active_branch`), DesktopMax records a **preference candidate** row in `preference_candidate` (migration `004_preference_candidate.sql`) and emits `PreferenceCandidateRecorded` on the `EventBus`. Payload: `{ conversation_id, parent_id, chosen_message_id, rejected_message_ids, timestamp }`. Phase 3's DPO exporter reads this table directly; the exporter is not implemented yet.
+When the user switches among assistant siblings (`conversation_set_active_branch`), DesktopMax records a **preference candidate** row and materializes **preference_pair** rows for DPO export. See [FEEDBACK.md](FEEDBACK.md) for thumbs, stars, exporters, and analytics.
 
 ## Migrations
 

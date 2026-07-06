@@ -53,7 +53,8 @@ Do not spawn subagents for single-file edits when you already know the path.
 2. **`desktopmax-core` must not depend on `desktopmax-conversations`** — wire in CLI/app at the composition root.
 3. Memory Postgres `conversations` table is for extraction only; SQLite `conversation` is the user-facing history.
 4. Read `docs/CONVERSATIONS.md` before changing schema, FTS, or branching.
-5. User-facing DB errors should mention the DB path and `DESKTOPMAX_CONVERSATIONS_DB`.
+5. Read `docs/FEEDBACK.md` before changing feedback capture, exporters, or analytics.
+6. User-facing DB errors should mention the DB path and `DESKTOPMAX_CONVERSATIONS_DB`.
 
 ## MCP rules (Phase 5)
 

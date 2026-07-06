@@ -879,6 +879,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "desktopmax-conversations",
  "desktopmax-core",
  "desktopmax-knowledge",
  "desktopmax-memory",

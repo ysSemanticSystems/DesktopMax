@@ -15,6 +15,7 @@ clap = { version = "4", features = ["derive", "env"] }
 desktopmax-core = { path = "../core" }
 desktopmax-memory = { path = "../memory" }
 desktopmax-knowledge = { path = "../knowledge" }
+desktopmax-conversations = { path = "../conversations" }
 futures.workspace = true
 tokio.workspace = true
 tracing.workspace = true

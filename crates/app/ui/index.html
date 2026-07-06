@@ -82,6 +82,7 @@
           </div>
         </header>
         <div class="branch-bar hidden" id="branch-bar" aria-label="Conversation branches"></div>
+        <div class="conversation-rating hidden" id="conversation-rating" aria-label="Rate this conversation"></div>
         <div class="messages" id="messages">
           <div class="welcome" id="welcome">
             <h2>Welcome back</h2>
@@ -238,6 +239,13 @@
               <span>Encrypt messages at rest (ML-KEM-768 + XChaCha20-Poly1305)</span>
             </label>
             <p class="help">Encryption stores keys in your OS keychain and disables full-text search — use semantic search instead.</p>
+          </div>
+
+          <div class="settings-group">
+            <h2>Feedback analytics</h2>
+            <p class="help">Win rates from thumbs, stars, and labels on assistant messages.</p>
+            <div id="feedback-analytics" class="feedback-analytics-panel"></div>
+            <button class="btn secondary small" id="refresh-feedback-analytics" type="button">Refresh</button>
           </div>
 
           <div class="settings-group">

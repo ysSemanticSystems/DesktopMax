@@ -135,6 +135,7 @@ Tree semantics: linear chat = chain of `parent_id` + `active_child_id`. Branchin
 | ML-KEM-768 + XChaCha20 encryption | 1 | Shipped |
 | Encryption threat-model docs + enc:v2 AAD | 1 | Shipped |
 | Provider usage token capture + budget estimates | 1 | Shipped |
+| Feedback + training export (Phase 3) | 3 | Shipped |
 | Semantic search (stub embedder) | 1 | Shipped — real embeddings in Phase 4 |
 | In-chat regenerate/fork UI | 1 | Shipped |
 | GitHub Actions CI (check/lint/fresh-clone tripwire) | 1 | Shipped |
@@ -397,7 +398,7 @@ Env: `DESKTOPMAX_PROMPTS_DB`, `DESKTOPMAX_PROMPTS_ENABLED`
 
 ## Phase 3 — Feedback + training export
 
-**Status: Planned**
+**Status: Shipped** (see [FEEDBACK.md](FEEDBACK.md))
 
 ### Goal
 
@@ -494,11 +495,11 @@ PreferencePairCreated { pair_id, conversation_id }
 
 ### Acceptance criteria
 
-- [ ] Thumbs, stars, and label chips persist and survive restart
-- [ ] Regenerate-with-keep creates preference pair
-- [ ] Exporters produce valid JSONL for all three formats
-- [ ] Analytics show win rates per model and prompt version
-- [ ] Feedback events emitted on bus
+- [x] Thumbs, stars, and label chips persist and survive restart
+- [x] Regenerate-with-keep creates preference pair
+- [x] Exporters produce valid JSONL for all three formats
+- [x] Analytics show win rates per model and prompt version
+- [x] Feedback events emitted on bus
 
 ---
 

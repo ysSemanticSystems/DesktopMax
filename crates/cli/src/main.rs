@@ -56,6 +56,23 @@ enum Commands {
         #[command(subcommand)]
         command: KnowledgeCommands,
     },
+    /// Export training datasets
+    Export {
+        #[command(subcommand)]
+        command: ExportCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum ExportCommands {
+    /// Export feedback datasets (KTO, DPO, SFT JSONL)
+    Feedback {
+        /// Format: kto, dpo, or sft
+        #[arg(long)]
+        format: String,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -175,6 +192,9 @@ async fn main() -> anyhow::Result<()> {
         }
         Some(Commands::Knowledge { command }) => {
             run_knowledge_command(config, command).await?;
+        }
+        Some(Commands::Export { command }) => {
+            run_export_command(config, command).await?;
         }
         None => {
             run_chat(config, cli.mode.into(), cli.workdir, None).await?;
@@ -496,6 +516,36 @@ async fn run_knowledge_command(
             for scope in scopes {
                 println!("{} — {}", scope.id, scope.name);
             }
+        }
+    }
+    Ok(())
+}
+
+async fn run_export_command(config: AppConfig, command: ExportCommands) -> anyhow::Result<()> {
+    use desktopmax_conversations::{settings_from_config, ConversationStore, FeedbackExportFormat};
+
+    match command {
+        ExportCommands::Feedback { format, output } => {
+            if !config.conversations.enabled {
+                anyhow::bail!(
+                    "conversations persistence is disabled — set [conversations] enabled = true in config"
+                );
+            }
+            let export_format = FeedbackExportFormat::from_str_id(&format).ok_or_else(|| {
+                anyhow::anyhow!("unknown format {format:?} — use kto, dpo, or sft")
+            })?;
+            let store =
+                ConversationStore::connect(&settings_from_config(&config.conversations)).await?;
+            let body = store.export_feedback(export_format).await?;
+            if let Some(parent) = output.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&output, body)?;
+            let lines = std::fs::read_to_string(&output)?
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .count();
+            println!("Exported {lines} {} row(s) to {}", format, output.display());
         }
     }
     Ok(())

@@ -163,3 +163,152 @@ pub struct ForkSibling {
     pub preview: String,
     pub is_active: bool,
 }
+
+/// Feedback target: single message, whole conversation, or explicit comparison.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FeedbackTargetKind {
+    Message,
+    Conversation,
+    Comparison,
+}
+
+impl FeedbackTargetKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Message => "message",
+            Self::Conversation => "conversation",
+            Self::Comparison => "comparison",
+        }
+    }
+
+    pub fn from_str_id(s: &str) -> Option<Self> {
+        match s {
+            "message" => Some(Self::Message),
+            "conversation" => Some(Self::Conversation),
+            "comparison" => Some(Self::Comparison),
+            _ => None,
+        }
+    }
+}
+
+/// Taxonomy chips persisted in `feedback.labels` JSON.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FeedbackLabels {
+    #[serde(default)]
+    pub accuracy: bool,
+    #[serde(default)]
+    pub helpfulness: bool,
+    #[serde(default)]
+    pub tone: bool,
+    #[serde(default)]
+    pub formatting: bool,
+    #[serde(default)]
+    pub safety: bool,
+    #[serde(default)]
+    pub hallucination: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeedbackRecord {
+    pub id: Uuid,
+    pub target_kind: FeedbackTargetKind,
+    pub message_id: Option<Uuid>,
+    pub conversation_id: Uuid,
+    pub rating: Option<i32>,
+    pub labels: FeedbackLabels,
+    pub comment: Option<String>,
+    pub model: Option<String>,
+    pub provider: Option<String>,
+    pub prompt_version_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecordFeedbackInput {
+    pub target_kind: FeedbackTargetKind,
+    pub message_id: Option<Uuid>,
+    pub conversation_id: Uuid,
+    pub rating: Option<i32>,
+    pub labels: FeedbackLabels,
+    pub comment: Option<String>,
+    pub model: Option<String>,
+    pub provider: Option<String>,
+    pub prompt_version_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PreferencePairRecord {
+    pub id: Uuid,
+    pub conversation_id: Uuid,
+    pub prompt: String,
+    pub chosen_message_id: Uuid,
+    pub rejected_message_id: Uuid,
+    pub source: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FeedbackExportFormat {
+    Kto,
+    Dpo,
+    Sft,
+}
+
+impl FeedbackExportFormat {
+    pub fn from_str_id(s: &str) -> Option<Self> {
+        match s.to_lowercase().as_str() {
+            "kto" => Some(Self::Kto),
+            "dpo" => Some(Self::Dpo),
+            "sft" | "chatml" | "chatml_jsonl" => Some(Self::Sft),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FeedbackLabelCounts {
+    #[serde(default)]
+    pub accuracy: i64,
+    #[serde(default)]
+    pub helpfulness: i64,
+    #[serde(default)]
+    pub tone: i64,
+    #[serde(default)]
+    pub formatting: i64,
+    #[serde(default)]
+    pub safety: i64,
+    #[serde(default)]
+    pub hallucination: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeedbackAnalytics {
+    pub total_feedback: i64,
+    pub positive_count: i64,
+    pub negative_count: i64,
+    pub by_model: Vec<ModelFeedbackStats>,
+    pub by_prompt_version: Vec<PromptFeedbackStats>,
+    pub label_counts: FeedbackLabelCounts,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelFeedbackStats {
+    pub model: String,
+    pub provider: Option<String>,
+    pub total: i64,
+    pub positive: i64,
+    pub negative: i64,
+    pub win_rate: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PromptFeedbackStats {
+    pub prompt_version_id: Uuid,
+    pub total: i64,
+    pub positive: i64,
+    pub negative: i64,
+    pub win_rate: f32,
+}

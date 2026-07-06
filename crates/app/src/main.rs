@@ -91,6 +91,11 @@ fn main() {
             commands::knowledge::knowledge_list_scopes,
             commands::knowledge::knowledge_set_scope,
             commands::knowledge::knowledge_set_source_enabled,
+            commands::feedback::feedback_submit,
+            commands::feedback::feedback_get_message,
+            commands::feedback::feedback_get_conversation,
+            commands::feedback::feedback_analytics,
+            commands::feedback::feedback_export,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DesktopMax");
