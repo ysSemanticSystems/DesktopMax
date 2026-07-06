@@ -15,6 +15,22 @@ pub struct ChatEvent {
     pub tool_name: Option<String>,
     pub is_error: Option<bool>,
     pub citations: Option<Vec<desktopmax_core::session::SessionCitation>>,
+    /// Set on `done` after messages are persisted so the UI can attach controls.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversation_id: Option<String>,
+}
+
+impl ChatEvent {
+    fn new(kind: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            kind: kind.into(),
+            content: content.into(),
+            tool_name: None,
+            is_error: None,
+            citations: None,
+            conversation_id: None,
+        }
+    }
 }
 
 #[tauri::command]
@@ -75,13 +91,7 @@ pub async fn send_message(
                 match k.handle_slash_command(&mut state.session, &message).await {
                     Ok(CommandOutcome::Handled(msg)) => {
                         on_event
-                            .send(ChatEvent {
-                                kind: "handled".into(),
-                                content: msg,
-                                tool_name: None,
-                                is_error: None,
-                                citations: None,
-                            })
+                            .send(ChatEvent::new("handled", msg))
                             .map_err(|e| e.to_string())?;
                         return Ok(());
                     }
@@ -186,15 +196,7 @@ pub async fn send_message(
                 .map(|m| m.text())
                 .unwrap_or_default()
         };
-        let _ = channel.send(ChatEvent {
-            kind: "done".into(),
-            content: final_text,
-            tool_name: None,
-            is_error: None,
-            citations,
-        });
-
-        // Persist messages & queue memories (non-blocking for user)
+        // Persist messages before `done` so the UI can reload with stable message IDs.
         let mut state = state_handle.lock().await;
         if conversations_enabled {
             if let (Some(cid), Some(conv_rt)) =
@@ -235,6 +237,19 @@ pub async fn send_message(
                 }
             }
         }
+        let active_conversation_id = state.active_conversation_id.map(|u| u.to_string());
+        drop(state);
+
+        let _ = channel.send(ChatEvent {
+            kind: "done".into(),
+            content: final_text,
+            tool_name: None,
+            is_error: None,
+            citations,
+            conversation_id: active_conversation_id,
+        });
+
+        let mut state = state_handle.lock().await;
         if let Ok(Some(mem)) = state.memory().await {
             let mut last_assistant_id = None;
             for msg in &state.session.messages[before_count..] {
@@ -266,45 +281,28 @@ pub async fn send_message(
 
 pub fn send_chat(channel: &Channel<ChatEvent>, event: AgentEvent) -> Result<(), String> {
     let payload = match event {
-        AgentEvent::TextDelta(delta) => ChatEvent {
-            kind: "text_delta".into(),
-            content: delta,
-            tool_name: None,
-            is_error: None,
-            citations: None,
-        },
-        AgentEvent::ToolUse { name, input, .. } => ChatEvent {
-            kind: "tool_use".into(),
-            content: input,
-            tool_name: Some(name),
-            is_error: None,
-            citations: None,
-        },
+        AgentEvent::TextDelta(delta) => ChatEvent::new("text_delta", delta),
+        AgentEvent::ToolUse { name, input, .. } => {
+            let mut ev = ChatEvent::new("tool_use", input);
+            ev.tool_name = Some(name);
+            ev
+        }
         AgentEvent::ToolResult {
             name,
             content,
             is_error,
-        } => ChatEvent {
-            kind: "tool_result".into(),
-            content,
-            tool_name: Some(name),
-            is_error: Some(is_error),
-            citations: None,
-        },
-        AgentEvent::TurnComplete { message } => ChatEvent {
-            kind: "turn_complete".into(),
-            content: message.text(),
-            tool_name: None,
-            is_error: None,
-            citations: None,
-        },
-        AgentEvent::Error(err) => ChatEvent {
-            kind: "error".into(),
-            content: err,
-            tool_name: None,
-            is_error: Some(true),
-            citations: None,
-        },
+        } => {
+            let mut ev = ChatEvent::new("tool_result", content);
+            ev.tool_name = Some(name);
+            ev.is_error = Some(is_error);
+            ev
+        }
+        AgentEvent::TurnComplete { message } => ChatEvent::new("turn_complete", message.text()),
+        AgentEvent::Error(err) => {
+            let mut ev = ChatEvent::new("error", err);
+            ev.is_error = Some(true);
+            ev
+        }
     };
     channel.send(payload).map_err(|e| e.to_string())
 }

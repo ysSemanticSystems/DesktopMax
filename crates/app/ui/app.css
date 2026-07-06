@@ -479,7 +479,7 @@ body {
   align-items: center;
   gap: 0.35rem;
   margin-top: 0.45rem;
-  opacity: 0;
+  opacity: 0.55;
   transition: opacity 0.15s;
 }
 

@@ -10,10 +10,11 @@ import {
   setMemoryPollTimer,
   getActiveConversationId,
   setCanContinue,
+  setActiveConversationId,
 } from "./state.js";
 import { escapeHtml, openExternal } from "./utils.js";
 import { renderPendingCard } from "./memory-view.js";
-import { refreshHistoryList, refreshBranchBar } from "./history.js";
+import { refreshHistoryList, refreshBranchBar, renderConversationMessages } from "./history.js";
 import { refreshContextBudget } from "./context-budget.js";
 import { refreshDashboard, updateSendState } from "./main.js";
 import { openScopeDrawer } from "./knowledge-view.js";
@@ -269,8 +270,33 @@ function appendMsgText(el, text) {
   if (body) body.textContent += text;
 }
 
+async function refreshLiveThread(payload) {
+  await refreshDashboard();
+  const convId = payload?.conversation_id || getActiveConversationId();
+  if (!convId) return;
+  if (payload?.conversation_id) {
+    setActiveConversationId(payload.conversation_id);
+  }
+  try {
+    const data = await invoke("conversation_get", { id: convId });
+    renderConversationMessages(data.messages);
+    if (payload?.citations?.length) {
+      const msgs = $("#messages").querySelectorAll(".msg.assistant");
+      const last = msgs[msgs.length - 1];
+      if (last) attachCitations(last, payload.citations);
+    }
+    refreshHistoryList();
+    refreshBranchBar();
+    refreshContextBudget();
+    const { initConversationRating } = await import("./feedback.js");
+    await initConversationRating(convId);
+  } catch (e) {
+    console.error("refresh live thread", e);
+  }
+}
+
 function handleChatEvent(payload) {
-  const { kind, content, tool_name, is_error, citations } = payload ?? {};
+  const { kind, content, tool_name, is_error, citations, conversation_id } = payload ?? {};
   if (!kind) return;
 
   let currentAssistantEl = getCurrentAssistantEl();
@@ -330,9 +356,7 @@ function handleChatEvent(payload) {
     setCurrentAssistantEl(null);
     updateSendState();
     scheduleMemoryRefresh();
-    refreshHistoryList();
-    refreshContextBudget();
-    if (getActiveConversationId()) refreshBranchBar();
+    void refreshLiveThread({ conversation_id, citations });
   }
 }
 
